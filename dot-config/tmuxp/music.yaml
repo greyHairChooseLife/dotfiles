@@ -17,4 +17,4 @@ windows:
       panes:
         - focus: "true"
           shell_command:
-            - vi ~/dotfiles/dot-config/tmuxp/music.yaml
+            - vi ~/Systems/dotfiles/dot-config/tmuxp/music.yaml

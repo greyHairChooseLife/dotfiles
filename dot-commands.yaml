@@ -4,7 +4,7 @@ taskwarrior:
     - desc: "delete all deleted tasks"
       cmd: task status:deleted purge
     - desc: "taskwarrior command pallet"
-      cmd: vi ~/dotfiles/scripts/bin/taskwarrior-cheatsheet.yaml
+      cmd: vi ~/Systems/dotfiles/scripts/bin/taskwarrior-cheatsheet.yaml
 
 share_something:
     - desc: "share process using QR code"

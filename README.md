@@ -31,7 +31,7 @@ bash setup.sh
    - `setup.sh`가 `features/*/install.sh`를 순회하며 설치 여부를 묻는다
 
 ```bash
-# tree -a ~/dotfiles
+# tree -a ~/Systems/dotfiles
 
 dotfiles/
 ├── .stow-local-ignore        # stow ignore 규칙 ('deprecated' 등 제외)

@@ -18,7 +18,7 @@ resume 후에는 화면이 준비되면 그 파일을 floating 창으로 띄운�
 ## 설치
 
 ```bash
-cd ~/dotfiles && ./features/lid/install.sh
+cd ~/Systems/dotfiles && ./features/lid/install.sh
 ```
 
 sudo는 systemd hook 설치에만 사용된다. 끄려면 `./features/lid/uninstall.sh`.

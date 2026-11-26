@@ -20,7 +20,7 @@ ping() {
 }
 
 # Navigation
-alias .='cd $HOME/dotfiles'
+alias .='cd $HOME/Systems/dotfiles'
 alias ..='cd ..'
 alias ...='cd ../..'
 
@@ -91,7 +91,7 @@ alias volume='pulsemixer'
 # taskwarrior
 alias tw='taskwarrior-tui'
 
-# custom scripts are installed from ~/dotfiles/features/<name>/bin
+# custom scripts are installed from ~/Systems/dotfiles/features/<name>/bin
 alias cw='create_action_worktree_tmux_window'
 
 # run multi-line commands in the clipboard

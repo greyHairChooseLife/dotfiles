@@ -16,7 +16,7 @@
       "~/Downloads/gemini-notebook*": "allow",
       "/tmp/*": "allow",
       "/usr/lib/node_modules/pi/*": "allow",
-      "/home/sy/dotfiles/*": "allow",
+      "/home/sy/Systems/dotfiles/*": "allow",
       "/home/sy/.local/*": "allow",
       "/home/sy/.config/*": "allow",
       "/home/sy/.pi/*": "allow",

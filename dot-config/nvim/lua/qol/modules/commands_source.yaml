@@ -1,7 +1,7 @@
 commands:
     # config
     - desc: "Edit command source"
-      cmd: "edit ~/dotfiles/dot-config/nvim/lua/qol/modules/commands_source.yaml"
+      cmd: "edit ~/Systems/dotfiles/dot-config/nvim/lua/qol/modules/commands_source.yaml"
       cat: "config"
 
     # editor
