@@ -98,9 +98,14 @@
       "git stash show *": "allow",
       "git tag": "allow",
       "git remote -v": "allow",
-      "task *": "allow",
-      "task done *": "ask",
-      "task delete *": "ask",
+      "aven *": "allow",
+      "aven delete *": "ask",
+      "aven edit * --status done*": "ask",
+      "aven edit * --status canceled*": "ask",
+      "aven bulk-update *": "ask",
+      "aven import *": "ask",
+      "aven backup restore *": "ask",
+      "aven sync reset *": "ask",
       "man *": "allow"
     },
     "mcp": {
@@ -119,16 +124,6 @@
     "web_search": "allow",
     "code_search": "allow",
     "get_search_content": "allow",
-    "ask_user_question": "allow",
-    "task_uuid": "allow",
-    "task_add": "allow",
-    "task_list": "allow",
-    "task_show": "allow",
-    "task_modify": "allow",
-    "task_start": "allow",
-    "task_stop": "allow",
-    "task_check": "allow",
-    "task_done": "ask",
-    "task_delete": "ask"
+    "ask_user_question": "allow"
   }
 }

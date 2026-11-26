@@ -1,6 +1,6 @@
 # lid
 
-덮개를 닫아 suspend 될 때 taskwarrior 활성 태스크를 멈추고, 그 결과를 `$CURRENT_TASKS`에 남긴다.
+덮개를 닫아 suspend 될 때 aven 활성 태스크를 멈추고, 그 결과를 `$CURRENT_TASKS`에 남긴다.
 resume 후에는 화면이 준비되면 그 파일을 floating 창으로 띄운다.
 
 -   보고서 대상 파일: `CURRENT_TASKS` (`dot-config/zsh.sub/etc_env.sh`)

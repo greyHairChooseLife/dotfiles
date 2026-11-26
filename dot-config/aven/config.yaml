@@ -1,0 +1,92 @@
+local:
+  db_path: /home/sy/Systems/aven/aven.sqlite
+  blob_dir: /home/sy/Systems/aven/blobs
+  inline_images: "on"
+  image_optimization: "off"
+  attachment_lifecycle:
+    grace_days: 7
+    quota_bytes: 10737418240
+    preview_quota_bytes: 536870912
+    maintenance_limit: 128
+scope: workspace
+sync:
+  enabled: false
+  interval_seconds: 30
+  qr_glyphs: auto
+reminders:
+  enabled: false
+  digest_time: 09:00
+  due_digest: true
+  available: true
+workspace:
+  default: null
+  routes: []
+project:
+  overrides: []
+agent:
+  task_intake:
+    command: pi
+    args:
+    - --print
+    - --no-session
+    - --no-tools
+    - --no-extensions
+    - --no-skills
+    - --no-prompt-templates
+    - --no-context-files
+    - --no-approve
+    timeout_seconds: 300
+    system_prompt: null
+    image_args: []
+update:
+  automatic_checks: true
+tui:
+  table:
+    columns:
+    - ref
+    - title
+    - labels
+    - metadata
+    - project
+    - status
+    - priority
+    - time
+    compact_status: false
+  sidebar:
+    views:
+    - queue
+    - ready
+    - blocked
+    - overdue
+    - all
+    - open
+    - inbox
+    - active
+    - backlog
+    - todo
+    - upcoming
+    - done
+    - conflicts
+    - epics
+    - recurring
+    - recent_actions
+    - search
+  columns:
+  - name: Inbox
+    statuses:
+    - inbox
+  - name: Backlog
+    statuses:
+    - backlog
+  - name: Todo
+    statuses:
+    - todo
+  - name: Active
+    statuses:
+    - active
+  - name: Done
+    statuses:
+    - done
+    - canceled
+  commands: []
+  appearance: auto

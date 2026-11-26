@@ -25,12 +25,12 @@ windows:
       panes:
         - shell_command:
             - tm.1_title 'task tracker'
-            - cmd: task 0c9c356f start
+            - cmd: aven edit STUDY-BT2B --status active
               enter: false
 
         - shell_command:
-            - tm.1_title 'master checklist (task 0c9c356f)'
-            - vi /home/sy/Documents/zk/pv1yp4jw.md
+            - tm.1_title 'master checklist (STUDY-BT2B)'
+            - aven tui STUDY-BT2B
           focus: true
 
     # --- Pi 세션 복구 ---

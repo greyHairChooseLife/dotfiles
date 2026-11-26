@@ -28,7 +28,7 @@
     "npm:@narumitw/pi-btw"
   ],
   "extensions": [
-    "extensions/pi-taskwarrior/src/index.ts",
+    "extensions/aven-prime.ts",
     "extensions/ui/codeblock-theme.ts",
     "extensions/misc/copy-session.ts",
     "extensions/misc/turn-navigator.ts",

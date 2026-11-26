@@ -88,8 +88,9 @@ alias mr='mise run'
 alias wifi='wifitui'
 alias volume='pulsemixer'
 
-# taskwarrior
-alias tw='taskwarrior-tui'
+# aven (legacy tw alias points to aven)
+alias av='aven'
+alias tw='aven'
 
 # custom scripts are installed from ~/Systems/dotfiles/features/<name>/bin
 alias cw='create_action_worktree_tmux_window'

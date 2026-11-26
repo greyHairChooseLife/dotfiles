@@ -163,7 +163,6 @@ PACMAN_PKGS=(
     hurl
     mise
     pulsemixer
-    taskwarrior-tui
     ttyd
     cronie
     mpv
@@ -238,6 +237,20 @@ for pkg in "${AUR_PKGS[@]}"; do
         FAILED_AUR+=("$pkg")
     fi
 done
+
+echo ""
+echo "Installing external tools..."
+echo -n "  aven ... "
+if command -v aven &>/dev/null || [ -x "$HOME/.local/bin/aven" ]; then
+    echo "ok"
+else
+    AVEN_TAG=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/raine/aven/releases/latest 2>/dev/null | awk -F/ '{print $NF}')
+    if curl -fsSL https://raw.githubusercontent.com/raine/aven/main/scripts/install | AVEN_VERSION="${AVEN_TAG:-}" bash &>/dev/null; then
+        echo "ok"
+    else
+        echo "FAILED"
+    fi
+fi
 
 # Summary
 echo ""

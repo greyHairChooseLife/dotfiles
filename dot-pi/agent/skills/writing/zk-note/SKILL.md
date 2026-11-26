@@ -31,7 +31,6 @@ Use `zk cli` tool above all else.
 | Template | Has `{{content}}` | Best for |
 |----------|-------------------|----------|
 | `reference.md` | Yes | Learning/concept notes with Overview and Reference sections |
-| `taskwarrior.md` | Yes | Task notes with Context, Done when, Log |
 | `default.md` | No | Blank slate — no body structure, use with `write` |
 | `journal.md` | No | Freeform journal entries |
 | `blueprint.md` | No | Architecture decisions with Context/Decision/Consequences |

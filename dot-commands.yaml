@@ -1,10 +1,12 @@
 # Commander - command reference library
 
-taskwarrior:
-    - desc: "delete all deleted tasks"
-      cmd: task status:deleted purge
-    - desc: "taskwarrior command pallet"
-      cmd: vi ~/Systems/dotfiles/scripts/bin/taskwarrior-cheatsheet.yaml
+aven:
+    - desc: "open aven TUI across all projects"
+      cmd: aven tui -A
+    - desc: "check aven config and database integrity"
+      cmd: aven doctor --integrity
+    - desc: "export tasks to ~/Systems/aven/tasks.json"
+      cmd: aven export --output ~/Systems/aven/tasks.json
 
 share_something:
     - desc: "share process using QR code"

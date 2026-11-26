@@ -2,7 +2,7 @@
 # lid-hook — payload for the systemd sleep hook (installed as
 # /usr/lib/systemd/system-sleep/50-lid).
 #
-#   pre   stop running taskwarrior tasks and prepend a markdown report to $CURRENT_TASKS
+#   pre   pause active aven tasks and prepend a markdown report to $CURRENT_TASKS
 #   post  open (or reuse) a floating alacritty window running nvim on $CURRENT_TASKS
 #
 # Runs as the desktop user, not root. LID_HOOK_DRY=1 prints the report without
@@ -11,17 +11,16 @@ set -u
 
 : "${HOME:=/home/sy}"
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
-export TASKRC="${TASKRC:-$HOME/Documents/zk/.task/taskrc}"
 export DISPLAY="${DISPLAY:-:0}"
 export XAUTHORITY="${XAUTHORITY:-$HOME/.Xauthority}"
 
 CURRENT_TASKS="${CURRENT_TASKS:-$HOME/Documents/TODO.md}"
 SOCK="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/lid-tasks.nvim"
 
-TASK=(task rc.verbose=nothing rc.confirmation=off)
+AVEN=("$HOME/.local/bin/aven")
+AVEN_DB="${AVEN_DB:-$HOME/Systems/aven/aven.sqlite}"
 
-# Taskwarrior stores "20261022T025627Z"; GNU date needs the extended form.
-iso_epoch() { date -d "${1:0:4}-${1:4:2}-${1:6:2}T${1:9:2}:${1:11:2}:${1:13:2}Z" +%s; }
+iso_epoch() { date -d "$1" +%s; }
 iso_local() { date -d "@$(iso_epoch "$1")" '+%Y-%m-%d %H:%M'; }
 
 duration() { # $1 start epoch, $2 stop epoch
@@ -32,42 +31,45 @@ duration() { # $1 start epoch, $2 stop epoch
     if (( h > 0 )); then printf '%dh %02dm' "$h" "$m"; else printf '%dm' "$m"; fi
 }
 
-field() { # $1 json, $2 uuid, $3 key
-    jq -r --arg u "$2" ".[] | select(.uuid == \$u) | .$3 // \"-\"" <<<"$1"
+field() { # $1 json, $2 ref, $3 key
+    jq -r --arg r "$2" ".[] | select(.ref == \$r) | .$3 // \"-\"" <<<"$1"
+}
+
+active_since() { # $1 task_id, $2 fallback_iso
+    local ts=""
+    if [ -f "$AVEN_DB" ] && command -v sqlite3 >/dev/null 2>&1; then
+        ts=$(sqlite3 -readonly "$AVEN_DB" \
+            "SELECT created_at FROM changes WHERE entity_type='task' AND entity_id='$1' AND ((field='status' AND json_extract(payload,'$.value')='active') OR (op_type='create_task' AND json_extract(payload,'$.status')='active')) ORDER BY local_seq DESC LIMIT 1;" 2>/dev/null)
+    fi
+    printf '%s' "${ts:-$2}"
 }
 
 pre() {
-    # systemd freezes user.slice while sleep hooks run, so anything that talks to
-    # a session daemon blocks until resume. Point the bus at a dead socket: the
-    # on-modify dunstify hooks then fail immediately instead of hanging. Without
-    # this, `task stop` blocks forever and the suspend never happens.
-    export DBUS_SESSION_BUS_ADDRESS="unix:path=/nonexistent"
-
-    local json uuids u out tmp stop_iso
-    json=$("${TASK[@]}" status:pending and start.any: export 2>/dev/null)
-    uuids=$(jq -r '.[] | select(has("end") | not) | .uuid' <<<"$json" 2>/dev/null)
+    local json refs r tid out tmp start_iso stop_iso
+    json=$("${AVEN[@]}" list -A --status active --json 2>/dev/null)
+    refs=$(jq -r '.[].ref' <<<"$json" 2>/dev/null)
 
     tmp=$(mktemp) || exit 1
     {
         printf '# Suspended %s\n\n' "$(date '+%Y-%m-%d %H:%M')"
-        if [ -z "$uuids" ]; then
+        if [ -z "$refs" ]; then
             printf -- '-   (no active task)\n'
         fi
-        for u in $uuids; do
-            out=$(field "$json" "$u" description)
-            printf -- '-   `#%s` %s (%s)\n' "$(field "$json" "$u" id)" "$out" "$(field "$json" "$u" project)"
-            printf -- '    -   start: %s\n' "$(iso_local "$(field "$json" "$u" start)")"
+        for r in $refs; do
+            tid=$(field "$json" "$r" id)
+            out=$(field "$json" "$r" title)
+            start_iso=$(active_since "$tid" "$(field "$json" "$r" updated_at)")
+            stop_iso=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
 
-            if [ "${LID_HOOK_DRY:-0}" = "1" ]; then
-                stop_iso=$(date -u '+%Y%m%dT%H%M%SZ')
-            else
-                "${TASK[@]}" "$u" stop >/dev/null 2>&1
-                stop_iso=$("${TASK[@]}" "$u" export 2>/dev/null | jq -r '.[0].end // empty')
-                [ -n "$stop_iso" ] || stop_iso=$(date -u '+%Y%m%dT%H%M%SZ')
+            printf -- '-   `%s` %s (%s)\n' "$r" "$out" "$(field "$json" "$r" project)"
+            printf -- '    -   start: %s\n' "$(iso_local "$start_iso")"
+
+            if [ "${LID_HOOK_DRY:-0}" != "1" ]; then
+                "${AVEN[@]}" edit "$r" --status todo >/dev/null 2>&1
             fi
 
             printf -- '    -   stop:  %s\n' "$(iso_local "$stop_iso")"
-            printf -- '    -   spent: %s\n' "$(duration "$(iso_epoch "$(field "$json" "$u" start)")" "$(iso_epoch "$stop_iso")")"
+            printf -- '    -   spent: %s\n' "$(duration "$(iso_epoch "$start_iso")" "$(iso_epoch "$stop_iso")")"
         done
         printf -- '\n\n\n---\n\n\n\n\n'
     } >"$tmp"
