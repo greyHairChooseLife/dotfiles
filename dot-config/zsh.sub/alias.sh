@@ -13,7 +13,7 @@ alias free='free -m'
 alias p='ping'
 ping() {
     if [ $# -eq 0 ]; then
-        command ping google.com
+        command ping 8.8.8.8 # google.com
     else
         command ping "$@"
     fi
