@@ -5,8 +5,8 @@ aven:
       cmd: aven tui -A
     - desc: "check aven config and database integrity"
       cmd: aven doctor --integrity
-    - desc: "export tasks to ~/Systems/aven/tasks.json"
-      cmd: aven export --output ~/Systems/aven/tasks.json
+    - desc: "export tasks to ~/.local/share/aven-backups/exports/tasks.json"
+      cmd: aven export --output ~/.local/share/aven-backups/exports/tasks.json
 
 share_something:
     - desc: "share process using QR code"

@@ -17,7 +17,7 @@ import subprocess
 import sys
 
 AVEN_BIN = os.path.expanduser("~/.local/bin/aven")
-DEFAULT_DB = os.path.expanduser("~/Systems/aven/aven.sqlite")
+DEFAULT_DB = os.path.expanduser("~/.local/state/aven/db.sqlite")
 
 
 def parse_iso_local(ts_str):

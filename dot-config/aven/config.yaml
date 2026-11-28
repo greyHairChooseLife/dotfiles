@@ -1,6 +1,5 @@
 local:
-  db_path: /home/sy/Systems/aven/aven.sqlite
-  blob_dir: /home/sy/Systems/aven/blobs
+  blob_dir: /home/sy/.local/state/aven/blobs
   inline_images: "on"
   image_optimization: "off"
   attachment_lifecycle:
@@ -8,7 +7,7 @@ local:
     quota_bytes: 10737418240
     preview_quota_bytes: 536870912
     maintenance_limit: 128
-scope: workspace
+scope: project
 sync:
   enabled: false
   interval_seconds: 30
@@ -19,10 +18,112 @@ reminders:
   due_digest: true
   available: true
 workspace:
-  default: null
-  routes: []
+  default: personal
+  routes:
+    - workspace: business
+      paths:
+        - /home/sy/P/book
+        - /home/sy/P/academic_society
+        - /home/sy/P/SPGS-v2
+        - /home/sy/P/youtube-korean-singer-data-collection
+    - workspace: systems
+      paths:
+        - /home/sy/Systems
+        - /home/sy/Documents/zk
+    - workspace: study
+      paths:
+        - /home/sy/P/42school
+        - /home/sy/P/complete-42-school-chapters
+        - /home/sy/P/labs
+        - /home/sy/Study
+        - /home/sy/Documents/english_study_note
+    - workspace: side-projects
+      paths:
+        - /home/sy/P/voice-craft
+    - workspace: career
+      paths:
+        - /home/sy/Documents/job-wiki
 project:
-  overrides: []
+  overrides:
+    # aven-managed project path mapping
+    - workspace_id: 87KD3TXAT1AMEZES
+      workspace: business
+      project: hummingbird
+      paths:
+        - /home/sy/P/book
+    # aven-managed project path mapping
+    - workspace_id: 87KD3TXAT1AMEZES
+      workspace: business
+      project: sfkc
+      paths:
+        - /home/sy/P/academic_society
+    # aven-managed project path mapping
+    - workspace_id: 87KD3TXAT1AMEZES
+      workspace: business
+      project: spgs
+      paths:
+        - /home/sy/P/SPGS-v2
+    # aven-managed project path mapping
+    - workspace_id: 87KD3TXAT1AMEZES
+      workspace: business
+      project: youtube-singer-data
+      paths:
+        - /home/sy/P/youtube-korean-singer-data-collection
+    # aven-managed project path mapping
+    - workspace_id: M3WVJBNK8D0WDB13
+      workspace: systems
+      project: qol
+      paths:
+        - /home/sy/Systems
+    # aven-managed project path mapping
+    - workspace_id: M3WVJBNK8D0WDB13
+      workspace: systems
+      project: note
+      paths:
+        - /home/sy/Documents/zk
+    # aven-managed project path mapping
+    - workspace_id: M3WVJBNK8D0WDB13
+      workspace: systems
+      project: ai-agent
+      paths:
+        - /home/sy/Systems/dotfiles/dot-pi
+    # aven-managed project path mapping
+    - workspace_id: SNTVMNPY614SPQ74
+      workspace: study
+      project: 42school
+      paths:
+        - /home/sy/P/42school
+        - /home/sy/P/complete-42-school-chapters
+    # aven-managed project path mapping
+    - workspace_id: SNTVMNPY614SPQ74
+      workspace: study
+      project: csapp
+      paths:
+        - /home/sy/P/labs
+    # aven-managed project path mapping
+    - workspace_id: SNTVMNPY614SPQ74
+      workspace: study
+      project: backjoon-algo
+      paths:
+        - /home/sy/Study
+    # aven-managed project path mapping
+    - workspace_id: SNTVMNPY614SPQ74
+      workspace: study
+      project: english
+      paths:
+        - /home/sy/Documents/english_study_note
+    # aven-managed project path mapping
+    - workspace_id: ET86H1QPYKXFHGHY
+      workspace: side-projects
+      project: voice-craft
+      paths:
+        - /home/sy/P/voice-craft
+    # aven-managed project path mapping
+    - workspace_id: DTSZ56M889Y5CJF3
+      workspace: career
+      project: job-search
+      paths:
+        - /home/sy/Documents/job-wiki
 agent:
   task_intake:
     command: pi
