@@ -1,0 +1,11 @@
+[Unit]
+Description=aven off-site backup (weekly copy, export, encrypt, push)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/aven-backup offsite
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=15min

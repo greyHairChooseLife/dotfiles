@@ -1,0 +1,8 @@
+[Unit]
+Description=aven local snapshot
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/aven-backup local
+Nice=10
+IOSchedulingClass=idle

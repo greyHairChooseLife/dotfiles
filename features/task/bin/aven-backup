@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# Snapshot, rotate, encrypt, and ship aven backups.
+#
+#   aven-backup local      take a snapshot and prune the daily set
+#   aven-backup offsite    weekly copy, export, encrypt, push to gdrive and git
+#   aven-backup list       show the local snapshots
+#   aven-backup restore X  restore a snapshot, decrypting a .gpg file if needed
+#
+# Local snapshots stay plaintext and live beside the database. Only the copies
+# that leave the machine are encrypted, with the public key in backup.conf.
+
+set -euo pipefail
+
+DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+FEATURE="$(dirname "$DIR")"
+# shellcheck source=../backup.conf
+. "$FEATURE/backup.conf"
+
+AVEN="${AVEN_BIN:-$(command -v aven 2>/dev/null || echo "$HOME/.local/bin/aven")}"
+DAILY="$BACKUP_ROOT/daily"
+WEEKLY="$BACKUP_ROOT/weekly"
+EXPORTS="$BACKUP_ROOT/exports"
+
+die() { echo "aven-backup: $*" >&2; exit 1; }
+
+need_aven() {
+    [ -n "$AVEN" ] && [ -x "$AVEN" ] || die "aven not found in PATH"
+}
+
+# Keep the newest $2 files in $1 matching the glob in $3.
+prune() {
+    local dir=$1 keep=$2 pattern=$3
+    # shellcheck disable=SC2086
+    ls -1t $dir/$pattern 2>/dev/null | tail -n +$((keep + 1)) | while read -r file; do
+        rm -f "$file"
+        echo "[pruned] $file"
+    done
+}
+
+encrypt() {
+    local src=$1
+    gpg --batch --yes --quiet --trust-model always --encrypt \
+        --recipient "$GPG_RECIPIENT" --output "$src.gpg" "$src"
+    echo "[encrypted] $src.gpg"
+}
+
+cmd_local() {
+    need_aven
+    mkdir -p "$DAILY"
+    local out="$DAILY/aven-$(date +%Y-%m-%d-%H%M%S).tar"
+    "$AVEN" backup --output "$out"
+    prune "$DAILY" "$DAILY_KEEP" '*.tar'
+}
+
+cmd_offsite() {
+    need_aven
+    mkdir -p "$WEEKLY" "$EXPORTS"
+
+    local latest
+    latest=$(ls -1t "$DAILY"/*.tar 2>/dev/null | head -1 || true)
+    if [ -z "$latest" ]; then
+        cmd_local
+        latest=$(ls -1t "$DAILY"/*.tar | head -1)
+    fi
+
+    local week weekly export_json
+    week="$(date +%G-W%V)"
+    weekly="$WEEKLY/aven-$week.tar"
+    cp -f "$latest" "$weekly"
+    echo "[weekly] $weekly"
+    prune "$WEEKLY" "$WEEKLY_KEEP" '*.tar'
+
+    export_json="$EXPORTS/aven-$week.json"
+    "$AVEN" export --output "$export_json"
+    echo "[export] $export_json"
+
+    encrypt "$weekly"
+    encrypt "$export_json"
+
+    rclone copy "$weekly.gpg" "$RCLONE_REMOTE/tarballs/"
+    rclone copy "$export_json.gpg" "$RCLONE_REMOTE/exports/"
+    echo "[gdrive] $weekly.gpg $export_json.gpg"
+
+    if [ -d "$GIT_REPO/.git" ]; then
+        mkdir -p "$GIT_REPO/exports"
+        cp -f "$export_json.gpg" "$GIT_REPO/exports/latest.json.gpg"
+        git -C "$GIT_REPO" add exports/latest.json.gpg
+        if git -C "$GIT_REPO" diff --cached --quiet; then
+            echo "[git] no change"
+        else
+            git -C "$GIT_REPO" commit -q -m "backup: $(date +%F) $week"
+            git -C "$GIT_REPO" push -q
+            echo "[git] pushed"
+        fi
+    else
+        echo "[git] skipped, no clone at $GIT_REPO" >&2
+    fi
+}
+
+cmd_list() {
+    printf 'daily  %s\n' "$(ls -1 "$DAILY"/*.tar 2>/dev/null | wc -l)"
+    printf 'weekly %s\n' "$(ls -1 "$WEEKLY"/*.tar 2>/dev/null | wc -l)"
+    printf 'export %s\n' "$(ls -1 "$EXPORTS"/*.json 2>/dev/null | wc -l)"
+    echo
+    ls -lhtr "$DAILY"/*.tar "$WEEKLY"/*.tar 2>/dev/null | tail -10 || true
+}
+
+cmd_restore() {
+    need_aven
+    local file=${1:-}
+    [ -n "$file" ] || die "usage: aven-backup restore <snapshot.tar|snapshot.tar.gpg>"
+    [ -f "$file" ] || die "no such file: $file"
+    if [ "${file##*.}" = "gpg" ]; then
+        local plain
+        plain=$(mktemp --suffix=.tar)
+        gpg --quiet --output "$plain" --decrypt "$file"
+        file=$plain
+        echo "[decrypted] $file"
+    fi
+    "$AVEN" backup restore "$file" --yes
+}
+
+case "${1:-}" in
+    local) cmd_local ;;
+    offsite) cmd_offsite ;;
+    list) cmd_list ;;
+    restore) shift; cmd_restore "$@" ;;
+    *)
+        sed -n '2,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+        exit 1
+        ;;
+esac
