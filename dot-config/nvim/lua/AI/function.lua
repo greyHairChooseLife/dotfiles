@@ -1,13 +1,13 @@
 -- Normal mode: 전체 버퍼 내용을 주석과 함께 md 코드블록 형식으로 레지스트리에 저장
 function Save_entire_buffer_to_register_for_AI_prompt()
-    local content = table.concat(vim.tbl_map(function(line) return "  " .. line end, vim.fn.getline(1, "$")), "\n")
+    local content = table.concat(vim.tbl_map(function(line) return "    " .. line end, vim.fn.getline(1, "$")), "\n")
     local relative_path = vim.fn.expand("%:p"):sub(#vim.fn.getcwd() + 2)
     local filetype = vim.bo.filetype
     local result = string.format(
-        [[- File Path: %s
-  ```%s
+        [[-   File Path: %s
+    ```%s
 %s
-  ```
+    ```
 ]],
         relative_path,
         filetype,
@@ -30,7 +30,7 @@ function Save_visual_selection_to_register_for_AI_prompt()
         local end_line, _ = unpack(vim.api.nvim_buf_get_mark(0, ">"))
 
         -- local content = table.concat(vim.fn.getline(start_line, end_line), "\n")
-        local content = table.concat(vim.tbl_map(function(line) return "  " .. line end, vim.fn.getline(start_line, end_line)), "\n")
+        local content = table.concat(vim.tbl_map(function(line) return "    " .. line end, vim.fn.getline(start_line, end_line)), "\n")
 
         local relative_path = vim.fn.expand("%:p"):sub(#vim.fn.getcwd() + 2)
         local filetype = vim.bo.filetype
@@ -38,10 +38,10 @@ function Save_visual_selection_to_register_for_AI_prompt()
 
         -- local result = string.format("```%s\n## File Path: %s, %s\n%s\n```", filetype, relative_path, range, content)
         local result = string.format(
-            [[- File Path: %s, %s
-  ```%s
+            [[-   File Path: %s, %s
+    ```%s
 %s
-  ```
+    ```
 ]],
             relative_path,
             range,

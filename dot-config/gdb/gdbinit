@@ -18,7 +18,7 @@ set output-radix 10
 set backtrace limit 0
 set logging file dbg.log
 set logging enabled on
-set debuginfod enabled on
+set debuginfod enabled off
 set history save off
 
 # 부모 프로세스 계속 추적
