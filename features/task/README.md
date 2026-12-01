@@ -7,6 +7,7 @@ aven 태스크 보조 도구. 설치는 `install.sh` 한 번으로 끝나고, �
 | 이름 | 역할 |
 | --- | --- |
 | `task-timespent <ref>` | `active` 세션 기록으로 일별·총 소요 시간을 계산해 markdown 표로 출력 |
+| `aven-task-detail` | Aven TUI에서 선택한 태스크를 tmux pane 또는 Ghostty 창의 markdown 버퍼로 연다 |
 | `aven-backup` | 스냅샷 생성, 회전, 암호화, 원격 전송 |
 
 ## task-timespent
@@ -16,6 +17,46 @@ aven 태스크 보조 도구. 설치는 `install.sh` 한 번으로 끝나고, �
 ```sh
 task-timespent HMB-YMT9
 ```
+
+## aven-task-detail
+
+Aven TUI의 두 키에 묶여 있다.
+
+| 키 | 동작 |
+| --- | --- |
+| `1` | 전체 태스크를 읽기 전용 markdown 버퍼로 연다 |
+| `2` | description만 편집하는 markdown 버퍼를 연다 |
+
+읽기 모드는 `aven context --json --full` 결과를 `~/.cache/aven/task-detail/<ref>.md`에 렌더링하고 `nvim -R`로 연다. 편집 모드는 `aven text get`으로 description을 꺼내 `~/.cache/aven/task-detail/<ref>.description.md`에 쓰고, 저장할 때마다 `aven text set --if-sha256`으로 반영한다. 저장에 성공하면 다음 저장을 위해 hash를 갱신하고, 다른 곳에서 먼저 수정했으면 hash가 맞지 않아 저장을 거부한다.
+
+-   tmux 안에서 실행하면 가로 split pane을 연다.
+-   tmux 밖이면 Ghostty 새 창을 연다.
+-   파일 이름이 `.md`라서 `filetype=markdown`이 적용된다.
+
+바인딩은 `dot-config/aven/config.yaml`의 `tui.commands`에 있다.
+
+```yaml
+tui:
+  commands:
+  - name: task-detail
+    description: Open the selected task as a read-only Markdown document
+    program: ~/.local/bin/aven-task-detail
+    args: [--mode, read]
+    keys: ["1"]
+    target: focused
+    execution: wait
+    on_success: stay
+  - name: task-detail-edit
+    description: Edit the selected task description in Markdown
+    program: ~/.local/bin/aven-task-detail
+    args: [--mode, edit]
+    keys: ["2"]
+    target: focused
+    execution: wait
+    on_success: stay
+```
+
+설정을 바꾸면 TUI를 다시 시작한다.
 
 ## aven-backup
 

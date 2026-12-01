@@ -1,0 +1,156 @@
+#!/usr/bin/env bash
+# Open the focused Aven task as Markdown in a tmux pane or a Ghostty window.
+#
+# --mode read (default): read-only snapshot of the whole task.
+# --mode edit: edit the description; :w writes it back to Aven.
+set -euo pipefail
+
+mode=read
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --mode)
+            mode=${2:-}
+            shift 2
+            ;;
+        *)
+            echo "aven-task-detail: unknown argument: $1" >&2
+            exit 2
+            ;;
+    esac
+done
+if [ "$mode" != read ] && [ "$mode" != edit ]; then
+    echo "aven-task-detail: invalid mode: $mode" >&2
+    exit 2
+fi
+
+context=$(mktemp)
+trap 'rm -f "$context"' EXIT
+cat > "$context"
+
+ref=$(jq -r '.selection.primary.ref // empty' "$context")
+if [ -z "$ref" ]; then
+    echo "aven-task-detail: no focused task" >&2
+    exit 1
+fi
+
+aven_exe=$(jq -r '.invocation.aven_exe // empty' "$context")
+if [ -z "$aven_exe" ] || [ ! -x "$aven_exe" ]; then
+    aven_exe=$(command -v aven || true)
+fi
+if [ -z "$aven_exe" ]; then
+    echo "aven-task-detail: aven not found" >&2
+    exit 1
+fi
+
+db_path=$(jq -r '.invocation.db_path // empty' "$context")
+workspace=$(jq -r '.workspace.key // empty' "$context")
+
+db_args=()
+if [ -n "$db_path" ]; then
+    db_args=(--db "$db_path")
+fi
+ws_args=()
+if [ -n "$workspace" ]; then
+    ws_args=(--workspace "$workspace")
+fi
+
+cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/aven/task-detail"
+mkdir -p "$cache_dir"
+
+if [ "$mode" = edit ]; then
+    file="$cache_dir/$ref.description.md"
+    script="$cache_dir/$ref.writeback.vim"
+
+    hash_line=$("$aven_exe" text get "$ref" description "${db_args[@]}" "${ws_args[@]}" --output "$file")
+    sha=$(printf '%s\n' "$hash_line" | sed -n 's/.*sha256=\([0-9a-f]\{64\}\).*/\1/p')
+    if [ -z "$sha" ]; then
+        echo "aven-task-detail: could not read description hash" >&2
+        exit 1
+    fi
+
+    write_args=("$aven_exe" text set "$ref" description "${db_args[@]}" "${ws_args[@]}" --file "$file")
+    write_cmd=$(printf '%q ' "${write_args[@]}")
+    write_cmd=${write_cmd//\'/\'\'}
+
+    cat > "$script" <<EOF
+set filetype=markdown
+let s:cmd = '$write_cmd'
+let s:sha = '$sha'
+function! s:AvenWrite() abort
+  let out = system(s:cmd . '--if-sha256 ' . shellescape(s:sha) . ' 2>&1')
+  if v:shell_error
+    echohl ErrorMsg | echomsg 'aven: ' . substitute(out, '\\n', ' ', 'g') | echohl None
+  else
+    let s:sha = matchstr(out, 'sha256=\\zs[0-9a-f]\\{64\\}')
+    echomsg 'aven: description saved'
+  endif
+endfunction
+autocmd BufWritePost <buffer> call s:AvenWrite()
+EOF
+    nvim_args=(-n -S "$script" "$file")
+else
+    snapshot=$(mktemp)
+    trap 'rm -f "$context" "$snapshot"' EXIT
+
+    "$aven_exe" context "$ref" "${db_args[@]}" "${ws_args[@]}" --json --full > "$snapshot"
+
+    file="$cache_dir/$ref.md"
+
+    jq -r '
+def or_none: if . == "" or . == null then "none" else . end;
+
+"# \(.task.title)",
+"",
+"`\(.task.display_ref)` · \(.task.status) · \(.task.priority)",
+"",
+"- Project: \(.project.name) (\(.project.prefix))",
+"- Workspace: \(.workspace.name)",
+"- Labels: \(if (.labels | length) == 0 then "none" else (.labels | join(", ")) end)",
+"- Due: \(.task.due_on | or_none)",
+"- Available: \(.task.available_at | or_none)",
+"- Created: \(.task.created_at)",
+"- Updated: \(.task.updated_at)",
+"- Epic: \(if .task.is_epic then "yes" else "no" end)",
+"",
+(if .task.description == "" then "_No description._" else .task.description end),
+"",
+"## Notes",
+"",
+(if (.notes | length) == 0 then "_No notes._"
+ else (.notes[] | "### \(.created_at)\n\n\(.body)\n") end),
+"## Metadata",
+"",
+(if (.metadata | length) == 0 then "_None._"
+ else (.metadata | to_entries | sort_by(.key)[] | "- \(.key): \(.value | tostring)") end),
+"",
+"## Dependencies",
+"",
+(if ((.dependencies.depends_on | length) == 0 and (.dependencies.blocks | length) == 0) then "_None._"
+ else
+   (.dependencies.depends_on[] | "- Blocked by \(.display_ref // .ref // .id): \(.title // "")"),
+   (.dependencies.blocks[] | "- Blocks \(.display_ref // .ref // .id): \(.title // "")")
+ end),
+"",
+"## Related",
+"",
+(if (.related | length) == 0 then "_None._"
+ else (.related[] | "- \(.display_ref // .ref // .id) (\(.status // "?")): \(.title // "")") end),
+"",
+"## Attachments",
+"",
+(if ((.attachments // []) | length) == 0 then "_None._"
+ else ((.attachments // [])[] | "- \(.filename // .id) (\(.media_type // "?"), \(.byte_size // 0) bytes)") end),
+""
+' "$snapshot" > "$file"
+
+    nvim_args=(-n -R -c 'set filetype=markdown' "$file")
+fi
+
+if [ -n "${TMUX:-}" ] && command -v tmux >/dev/null 2>&1; then
+    tmux split-window -h -c "$PWD" "nvim $(printf '%q ' "${nvim_args[@]}")"
+elif command -v ghostty >/dev/null 2>&1; then
+    ghostty -e nvim "${nvim_args[@]}" >/dev/null 2>&1 &
+else
+    echo "aven-task-detail: run inside tmux or install ghostty" >&2
+    exit 1
+fi
