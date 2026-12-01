@@ -191,18 +191,9 @@ tui:
     - canceled
   commands:
   - name: task-detail
-    description: Open the selected task as a read-only Markdown document
+    description: Open the task as a read-only tab and an editable description tab
     program: ~/.local/bin/aven-task-detail
-    args: [--mode, read]
-    keys: ["1"]
-    target: focused
-    execution: wait
-    on_success: stay
-  - name: task-detail-edit
-    description: Edit the selected task description in Markdown
-    program: ~/.local/bin/aven-task-detail
-    args: [--mode, edit]
-    keys: ["2"]
+    keys: [z n]
     target: focused
     execution: wait
     on_success: stay
