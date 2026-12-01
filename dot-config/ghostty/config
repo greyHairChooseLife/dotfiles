@@ -75,6 +75,9 @@ font-family-bold-italic = Liberation Mono
 # alacritty: cursor.style = { shape = "Block", blinking = "Off" }
 cursor-style = block
 cursor-style-blink = false
+# Let the glyph under the block take the cell background, like nvim's own
+# Cursor group. Without it the character is near-black on the black day cursor.
+cursor-text = cell-background
 # alacritty: unfocused_hollow = true — ghostty has no unfocused-cursor option
 
 # shell integration sets a bar cursor per zle keymap; keep the block instead

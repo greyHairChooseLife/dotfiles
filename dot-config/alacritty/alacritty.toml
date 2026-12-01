@@ -54,7 +54,12 @@ search.matches = { background = "#FFFF00" }
 search.focused_match = { background = "#0000FF" }
 # Colors which should be used to draw the terminal cursor. If these are unset,
 # the cursor color will be the inverse of the cell color.
-cursor = { text = "#000000", cursor = "#ffffff" }
+# nvim sends OSC 12 (its Cursor guibg) while 'guicursor' names that group, which
+# overrides 'cursor' at runtime. 'text' stays CellBackground so the glyph under
+# the block is readable on both the white day and the dark night cursor.
+cursor = { text = "CellBackground", cursor = "#ffffff" }
+# vi_mode_cursor.text defaults to CellBackground as well; only the block colour
+# differs, so OSC 12 keeps working once vi mode is left.
 # primary = { foreground = "#c0bdaf" }
 
 [terminal.shell]

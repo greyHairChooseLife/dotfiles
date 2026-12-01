@@ -6,6 +6,15 @@ opt.cursorline = true
 -- 'true color' for tmux with alacritty
 -- ref: https://gist.github.com/andersevenrud/015e61af2fd264371032763d4ed965b6
 opt.termguicolors = true
+-- Same shapes as the default, but every mode names the Cursor group. Without a
+-- group name the TUI never sends OSC 12, so the terminal's own cursor colour
+-- wins and a white block disappears on the day background (UI/palette.lua).
+opt.guicursor = table.concat({
+    "n-v-c-sm:block-Cursor/lCursor",
+    "i-ci-ve:ver25-Cursor/lCursor",
+    "r-cr-o:hor20-Cursor/lCursor",
+    "t:block-blinkon500-blinkoff500-TermCursor",
+}, ",")
 -- vim.cmd'colorscheme yourfavcolorscheme'
 
 -- General editor settings

@@ -15,6 +15,10 @@ local template = [[
   " MEMO:: Basic
   highlight Normal guifg=$fg_body guibg=$bg
   highlight NormalNC guifg=$fg_body guibg=$bg
+  " The TUI ignores Cursor guifg and paints the terminal cursor with guibg via
+  " OSC 12 - but only while 'guicursor' names the group (qol/option.lua).
+  highlight Cursor guibg=$cursor guifg=NONE
+  highlight lCursor guibg=$cursor guifg=NONE
   highlight LineNr guifg=$line_nr ctermfg=red
   highlight TabLine guifg=$fg gui=bold guibg=$bg_panel
   highlight TabLineFill guibg=$bg_bar
