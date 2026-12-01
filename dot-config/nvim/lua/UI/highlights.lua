@@ -123,7 +123,7 @@ local template = [[
   highlight GitSignsChange guifg=$git_change
   highlight GitSignsStagedChange guifg=$git_change
   highlight GitSignsChangeNr guifg=$git_change
-  highlight GitSignsChangeLn guibg=$inline_add guifg=NONE
+  highlight GitSignsChangeLn guibg=$diff_change guifg=NONE
   highlight GitSignsChangedelete guifg=$warp
   highlight GitSignsDelete guifg=$warp
   highlight GitSignsStagedDelete guifg=$warp
@@ -138,7 +138,7 @@ local template = [[
   highlight GitSignsAddInline guibg=$inline_add guifg=NONE gui=italic
   highlight GitSignsChangeInline guibg=$inline_change guifg=NONE " useless?
   highlight GitSignsDeleteInline guibg=$inline_delete guifg=NONE
-  highlight GitSignsAddLnInline guibg=$green_bright guifg=NONE
+  highlight GitSignsAddLnInline guibg=$diff_add guifg=NONE
   highlight GitSignsChangeLnInline guibg=$inline_change guifg=NONE
   highlight GitSignsDeleteLnInline guibg=$inline_delete guifg=NONE
 
@@ -146,7 +146,7 @@ local template = [[
   " MEMO:: Gvdiff, diffview
   highlight DiffAdd guibg=$diff_add guifg=NONE " $green_dark
   highlight DiffChange guibg=$diff_change guifg=NONE
-  highlight DiffText guibg=$diff_text guifg=NONE gui=italic
+  highlight DiffText guibg=$diff_text guifg=NONE gui=bold
   highlight DiffDelete guibg=$diff_delete guifg=NONE
   highlight DiffviewFilePanelInsertions guifg=$dv_insert guibg=NONE
   highlight DiffviewFilePanelDeletions guifg=$dv_delete guibg=NONE

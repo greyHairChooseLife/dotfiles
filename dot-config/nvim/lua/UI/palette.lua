@@ -40,13 +40,17 @@ local dark = {
     bg_result = "#3a0ff9",
 
     -- diffs
-    diff_add = "#1a472a",
-    diff_change = "#312e03",
-    diff_text = "#605d08",
-    diff_delete = "#4f2d3d",
-    inline_add = "#867300",
-    inline_change = "#ffff00",
-    inline_delete = "#800000",
+    -- Tints stay low-luminance so syntax colors, including Comment, keep their
+    -- contrast on top of them (DiffText used to be #605d08: 1.1:1 for a comment).
+    -- The inline_* tints mark changed characters inside gitsigns previews, so
+    -- they sit one step brighter than the line tints without drowning the code.
+    diff_add = "#1c2b20",
+    diff_change = "#26261a",
+    diff_text = "#454109",
+    diff_delete = "#2a1c22",
+    inline_add = "#3a4a0c",
+    inline_change = "#4a4708",
+    inline_delete = "#5c2020",
 
     -- text
     fg_body = "#c0caf5",
@@ -55,6 +59,7 @@ local dark = {
     fg_soft2 = "#abb2bf",
     fg_note = "#a9b1d6",
     fg_muted = "#8b8378",
+    comment = "#8b95bb", -- replaces TokyoNight #565f89: 2.35:1 was too dim
     fg_slate = "#708090",
     fg_dim = "#5f5f5f",
     fg_markup = "#ffffff",
@@ -178,6 +183,7 @@ local light_overrides = {
     fg_soft2 = "#5a6270",
     fg_note = "#3c4350",
     fg_muted = "#7b8397",
+    comment = "#7b8397", -- same as fg_muted, the light look is unchanged
     fg_slate = "#6b7280",
     fg_dim = "#9aa1ac",
     fg_markup = "#33383f",
