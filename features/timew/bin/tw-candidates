@@ -6,7 +6,8 @@
                          table is grouped by workspace and project and carries
                          the time recorded today, this week, this month, and in
                          total
-  tw-candidates todo     grouped by workspace, one table per workspace
+  tw-candidates todo     grouped by workspace, one table per workspace, without
+                         tasks held back by an unfinished dependency
   tw-candidates period   one document with a week section and a month section,
                          every task that recorded time in the period, whatever
                          its status
@@ -152,6 +153,25 @@ def tasks(db):
     return rows
 
 
+def blocked(db):
+    """Ids of tasks with a dependency that is not finished yet.
+
+    Same rule as `aven list --blocked`: a dependency stops holding a task back
+    when the task it points at is done, canceled, or deleted.
+    """
+    conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    rows = conn.execute(
+        """
+        select distinct d.task_id
+        from task_dependencies d
+        join tasks blocker on blocker.id = d.depends_on_task_id
+        where blocker.status not in ('done', 'canceled') and blocker.deleted = 0
+        """
+    ).fetchall()
+    conn.close()
+    return {task_id for task_id, in rows}
+
+
 def render(headers, rows, right_from):
     widths = [max(width(r[i]) for r in [headers, *rows]) for i in range(len(headers))]
 
@@ -219,8 +239,8 @@ def urgent_doc(entries, totals, shares):
     )
 
 
-def todo_doc(entries, totals, last):
-    rows = [r for r in entries if r[2] == "todo"]
+def todo_doc(entries, totals, last, held):
+    rows = [r for r in entries if r[2] == "todo" and r[0] not in held]
     print(f"# Todo — {dt.date.today():%Y-%m-%d}\n")
     if not rows:
         print("Nothing to do.")
@@ -305,7 +325,7 @@ def main():
     if mode == "active":
         active_doc(entries, totals, shares)
     elif mode == "todo":
-        todo_doc(entries, totals, last)
+        todo_doc(entries, totals, last, blocked(db))
     else:
         period_doc(entries, totals, shares)
 
