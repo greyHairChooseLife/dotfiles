@@ -7,7 +7,8 @@
                          the time recorded today, this week, this month, and in
                          total
   tw-candidates todo     grouped by workspace, one table per workspace, without
-                         tasks held back by an unfinished dependency
+                         tasks held back by an unfinished dependency and without
+                         urgent tasks, which have their own table
   tw-candidates period   one document with a week section and a month section,
                          every task that recorded time in the period, whatever
                          its status
@@ -240,7 +241,7 @@ def urgent_doc(entries, totals, shares):
 
 
 def todo_doc(entries, totals, last, held):
-    rows = [r for r in entries if r[2] == "todo" and r[0] not in held]
+    rows = [r for r in entries if r[2] == "todo" and r[3] != "urgent" and r[0] not in held]
     print(f"# Todo — {dt.date.today():%Y-%m-%d}\n")
     if not rows:
         print("Nothing to do.")
