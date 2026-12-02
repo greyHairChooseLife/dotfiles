@@ -53,9 +53,10 @@ dotfiles/
 | `picker` | fzf 선택 → tmux pane에 경로 입력 (`cc_file_picker`, `find_file_tmux`, `rg_picker`), 디렉토리 이동 (`find_dir`) |
 | `code-search` | 검색 결과를 nvim으로 (`rg_fzf_search`, `sg_fzf_search`) |
 | `keyboard` | 내장/BT 키보드 전환 (`btkb`) |
-| `lid` | suspend 시 aven 보고서, resume 시 floating nvim |
+| `lid` | suspend 시 aven 보고서와 timew 정지, resume 시 floating nvim |
 | `shell-history` | zsh 히스토리 helper (`zsh-history`) |
-| `task` | aven 보조 (`task-timespent`) |
+| `task` | aven 보조 (`aven-task-detail`, `aven-backup`) |
+| `timew` | 집중 시간 기록·후보 화면·리포트 (`tw-start`, `tw-stop`, `tw-open`, `tw-focus`, `tw-report`, `tw-fix`) |
 | `git-worktree` | worktree용 tmux 창 배치 |
 | `system-tuning` | CPU governor / TLP / EPP udev 규칙 |
 | `misc` | `txt2pdf`, 파일·docker 이미지 공유 |
