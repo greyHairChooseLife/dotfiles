@@ -49,6 +49,15 @@ pre() {
     json=$("${AVEN[@]}" list -A --status active --json 2>/dev/null)
     refs=$(jq -r '.[].ref' <<<"$json" 2>/dev/null)
 
+    # Suspend time is not focus time: close the interval at the suspend moment.
+    # The timew data is written before the machine freezes, so the end timestamp
+    # stays honest even if the lid stays shut for hours.
+    if [ "${LID_HOOK_DRY:-0}" != "1" ] &&
+        command -v timew >/dev/null 2>&1 &&
+        [ "$(timew get dom.active 2>/dev/null || echo 0)" = "1" ]; then
+        timew stop >/dev/null 2>&1 || true
+    fi
+
     tmp=$(mktemp) || exit 1
     {
         printf '# Suspended %s\n\n' "$(date '+%Y-%m-%d %H:%M')"
