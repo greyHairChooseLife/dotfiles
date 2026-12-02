@@ -18,7 +18,7 @@ CURRENT_TASKS="${CURRENT_TASKS:-$HOME/Documents/TODO.md}"
 SOCK="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/lid-tasks.nvim"
 
 AVEN=("$HOME/.local/bin/aven")
-AVEN_DB="${AVEN_DB:-$HOME/Systems/aven/aven.sqlite}"
+AVEN_DB="${AVEN_DB:-${XDG_STATE_HOME:-$HOME/.local/state}/aven/db.sqlite}"
 
 iso_epoch() { date -d "$1" +%s; }
 iso_local() { date -d "@$(iso_epoch "$1")" '+%Y-%m-%d %H:%M'; }
