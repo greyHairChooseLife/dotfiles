@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-# Print the aven title for a task ref, falling back to the ref itself.
+# Print the aven title for a tag, falling back to the tag itself.
+#
+# Tags are task ids, which have no dash; a legacy tag may carry a display ref.
+# Matching is on the id prefix, so either form resolves.
 #
 # Reads the aven database directly so it works for any workspace and for tasks
 # that are already finished.
@@ -15,7 +18,7 @@ db="${AVEN_DB:-${XDG_STATE_HOME:-$HOME/.local/state}/aven/db.sqlite}"
 suffix=${ref##*-}
 title=""
 
-if [ -f "$db" ] && command -v sqlite3 >/dev/null 2>&1 && [[ $suffix =~ ^[A-Z0-9]{4}$ ]]; then
+if [ -f "$db" ] && command -v sqlite3 >/dev/null 2>&1 && [[ $suffix =~ ^[A-Z0-9]{4,16}$ ]]; then
     title=$(sqlite3 -readonly "$db" \
         "select title from tasks where id like '$suffix%' limit 1;" 2>/dev/null || true)
 fi

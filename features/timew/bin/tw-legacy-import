@@ -45,8 +45,7 @@ def load_rows(db):
     conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
     rows = conn.execute(
         """
-        select t.id, p.prefix || '-' || substr(t.id, 1, 4) as ref,
-               t.created_at, m.value, e.value
+        select t.id as ref, t.created_at, m.value, e.value
         from task_metadata m
         join metadata_fields f on f.id = m.field_id and f.key = 'time_spent'
         join tasks t on t.id = m.task_id
@@ -66,7 +65,7 @@ def build(rows):
     yesterday = dt.date.today() - dt.timedelta(days=1)
     buckets = {}
     extended = []
-    for _task_id, ref, created_at, spent, ended_at in rows:
+    for ref, created_at, spent, ended_at in rows:
         total = parse_hms(spent)
         if total <= 0:
             continue
@@ -158,7 +157,7 @@ def main():
     moved, unresolved = redistribute(buckets)
     intervals = pack(buckets)
 
-    total = sum(parse_hms(r[3]) for r in rows)
+    total = sum(parse_hms(r[2]) for r in rows)
     print(f"tasks      {len(rows)}")
     print(f"total      {total / 3600:.1f} h")
     print(f"days       {len(buckets)}")

@@ -80,10 +80,35 @@ if [ "$minutes" -le 0 ]; then
     usage
 fi
 
-title=$("$bin/tw-title" "$ref")
+# Intervals are tagged with the task id; older ones may still carry a display
+# ref, so both are accepted here.
+db="${AVEN_DB:-${XDG_STATE_HOME:-$HOME/.local/state}/aven/db.sqlite}"
+resolve_id() {
+    local input=${1^^} suffix count rows
+    [ -f "$db" ] || return 1
+    count=$(sqlite3 -readonly "$db" \
+        "select count(*) from tasks where id = '$input';" 2>/dev/null || echo 0)
+    if [ "$count" = "1" ]; then
+        printf '%s' "$input"
+        return 0
+    fi
+    suffix=${input##*-}
+    [[ $suffix =~ ^[A-Z0-9]{4,16}$ ]] || return 1
+    rows=$(sqlite3 -readonly "$db" \
+        "select id from tasks where id like '$suffix%';" 2>/dev/null || true)
+    [ "$(printf '%s\n' "$rows" | grep -c .)" = "1" ] || return 1
+    printf '%s' "$rows"
+}
 
-mine=$(timew export | jq -c --arg ref "$ref" '
-    [ .[] | select((.tags // []) | index($ref) != null)
+if ! task_id=$(resolve_id "$ref"); then
+    echo "tw-fix: no single task matches '$ref'" >&2
+    exit 1
+fi
+title=$("$bin/tw-title" "$task_id")
+
+mine=$(timew export | jq -c --arg id "$task_id" --arg ref "${ref^^}" '
+    [ .[] | select((.tags // []) as $t
+                   | (($t | index($id)) != null or ($t | index($ref)) != null))
           | select((.tags // []) | index("legacy") == null) ]
 ')
 if [ "$(jq 'length' <<<"$mine")" = "0" ]; then

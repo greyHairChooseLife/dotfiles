@@ -138,8 +138,7 @@ def tasks(db):
     conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
     rows = conn.execute(
         """
-        select t.id, p.prefix || '-' || substr(t.id, 1, 4) as ref,
-               t.title, t.status, t.priority, t.due_on, p.name, w.name
+        select t.id, t.title, t.status, t.priority, t.due_on, p.name, w.name
         from tasks t
         join projects p on p.id = t.project_id
         join workspaces w on w.id = p.workspace_id
@@ -168,42 +167,42 @@ def render(headers, rows, right_from):
 
 
 def active_doc(entries, totals, shares):
-    rows = [r for r in entries if r[3] == "active"]
+    rows = [r for r in entries if r[2] == "active"]
     print(f"# Active — {dt.date.today():%Y-%m-%d}\n")
     if not rows:
         print("Nothing active.")
         return
-    rows.sort(key=lambda r: (r[7], r[6], -totals.get(r[0], 0), r[2]))
+    rows.sort(key=lambda r: (r[6], r[5], -totals.get(r[0], 0), r[1]))
     body = []
-    for task_id, ref, title, _status, _priority, _due, project, workspace in rows:
+    for task_id, title, _status, _priority, _due, project, workspace in rows:
         body.append(
             (
                 workspace,
                 project,
-                ref,
+                task_id,
                 clip(title, TITLE_COLUMNS["active"]),
                 *[fmt(shares[task_id][name]) for name in WINDOWS],
                 fmt(totals.get(task_id, 0)),
             )
         )
-    render(("Workspace", "Project", "Ref", "Title", *WINDOWS, "Total"), body, right_from=4)
+    render(("Workspace", "Project", "Id", "Title", *WINDOWS, "Total"), body, right_from=4)
 
 
 def todo_doc(entries, totals, last):
-    rows = [r for r in entries if r[3] == "todo"]
+    rows = [r for r in entries if r[2] == "todo"]
     print(f"# Todo — {dt.date.today():%Y-%m-%d}\n")
     if not rows:
         print("Nothing to do.")
         return
     rows.sort(
-        key=lambda r: (r[7], r[6], r[5] or "9999-99-99", -PRIORITY.get(r[4], 0), r[2])
+        key=lambda r: (r[6], r[5], r[4] or "9999-99-99", -PRIORITY.get(r[3], 0), r[1])
     )
     by_workspace = defaultdict(list)
-    for task_id, ref, title, _status, _priority, due, project, workspace in rows:
+    for task_id, title, _status, _priority, due, project, workspace in rows:
         by_workspace[workspace].append(
             (
                 project,
-                ref,
+                task_id,
                 clip(title, TITLE_COLUMNS["todo"]),
                 due or "",
                 fmt(totals.get(task_id, 0)),
@@ -212,7 +211,7 @@ def todo_doc(entries, totals, last):
         )
     for workspace in sorted(by_workspace):
         print(f"## {workspace}\n")
-        render(("Project", "Ref", "Title", "Due", "Total", "Last"), by_workspace[workspace], right_from=4)
+        render(("Project", "Id", "Title", "Due", "Total", "Last"), by_workspace[workspace], right_from=4)
         print()
 
 
@@ -231,7 +230,7 @@ def period_doc(entries, totals, shares):
         if not rows:
             print(f"Nothing recorded this {name.lower()}.\n")
             continue
-        rows.sort(key=lambda r: (-shares[r[0]][name], r[2]))
+        rows.sort(key=lambda r: (-shares[r[0]][name], r[1]))
         body = [
             (
                 clip(project, PROJECT_COLUMNS),
@@ -240,7 +239,7 @@ def period_doc(entries, totals, shares):
                 *[fmt(shares[task_id][axis]) for axis in WINDOWS],
                 fmt(totals.get(task_id, 0)),
             )
-            for task_id, _ref, title, status, _priority, _due, project, _workspace in rows
+            for task_id, title, status, _priority, _due, project, _workspace in rows
         ]
         render(("Project", "Title", "Status", *WINDOWS, "Total"), body, right_from=3)
         print()

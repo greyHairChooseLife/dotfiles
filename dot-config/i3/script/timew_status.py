@@ -38,7 +38,7 @@ def title(ref):
         return _titles[ref]
     name = ref
     suffix = ref.rsplit("-", 1)[-1]
-    if len(suffix) == 4 and suffix.isalnum() and os.path.exists(DB):
+    if 4 <= len(suffix) <= 16 and suffix.isalnum() and os.path.exists(DB):
         try:
             conn = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
             row = conn.execute(

@@ -19,7 +19,8 @@ fi
 cat > "$context"
 
 ref=$(jq -r '.selection.primary.ref // empty' "$context")
-if [ -z "$ref" ]; then
+task_id=$(jq -r '.selection.primary.task.id // empty' "$context")
+if [ -z "$ref" ] || [ -z "$task_id" ]; then
     echo "tw-start: no focused task" >&2
     exit 1
 fi
@@ -54,7 +55,7 @@ notify() { # $1 summary, $2 body
 active=$(timew get dom.active 2>/dev/null || echo 0)
 running=$(timew get dom.active.tags.1 2>/dev/null || true)
 
-if [ "$active" = "1" ] && [ "$running" = "$ref" ]; then
+if [ "$active" = "1" ] && [ "$running" = "$task_id" ]; then
     "$bin/tw-stop"
     exit 0
 fi
@@ -63,5 +64,7 @@ fi
 # toggle off an interval the user just started.
 "$aven" "${ws_args[@]}" edit "$ref" --status active >/dev/null
 
-timew start "$ref"
-notify "Focus started" "$("$bin/tw-title" "$ref")"
+# The tag is the task id: it never changes, while a display ref is derived from
+# the project prefix and changes when a project is renamed.
+timew start "$task_id"
+notify "Focus started" "$("$bin/tw-title" "$task_id")"

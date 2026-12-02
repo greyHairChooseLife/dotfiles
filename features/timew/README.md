@@ -17,7 +17,7 @@ Make Time System(MTS)의 저녁 10분 돌아보기는 오늘의 한 줄 평, 만
 | `tw-report` | `z R` | 전체 리포트(프로젝트 · 워크스페이스 · 태스크)를 markdown 버퍼로 연다 |
 | `tw-open` | `z n` | 돌고 있는 태스크를 연다. 없으면 후보 화면을 연다 |
 | `tw-open --grid` | `z r` | 후보 화면(active · todo · period)을 항상 연다 |
-| `tw-fix` | | 선택한 태스크의 기록 시간을 최신 구간부터 되돌린다 |
+| `tw-fix` | | 선택한 태스크의 기록 시간을 최신 구간부터 되돌린다 (ref·id 둘 다 받는다) |
 | `tw-fix-prompt` | `z F` | 구간을 보여 주고 한 줄로 조정값을 받는다 |
 
 `tw-start`는 태스크 상태를 `active`로 바꾼 뒤 타이머를 시작한다. `tw-stop`은 상태를 건드리지 않는다.
@@ -27,14 +27,17 @@ Make Time System(MTS)의 저녁 10분 돌아보기는 오늘의 한 줄 평, 만
 
 ## 태그 규칙
 
-첫 번째 태그가 aven ref다. `legacy`는 마이그레이션 데이터 표식이고, 그 밖의 태그는 리포트에서
-ref로 해석되지 않으면 제목 자리에 태그 이름이 그대로 나온다.
+첫 번째 태그는 **aven task id**다. 16자이고 절대 바뀌지 않는다. display ref(`TIME-YHBF`)는 프로젝트
+prefix에서 파생되므로 프로젝트 이름을 바꾸거나 태스크를 옮기면 달라진다. 그래서 ledger에는 id를 둔다.
 
 ```sh
-timew start TIME-YHBF
-timew start TIME-YHBF reviewing-spec   # 두 번째 태그는 리포트에 쓰지 않는다
+timew start YHBFTAEYYWE2KTVY
+timew start YHBFTAEYYWE2KTVY reviewing-spec   # 두 번째 태그는 리포트에 쓰지 않는다
 timew stop
 ```
+
+`legacy`는 마이그레이션 데이터 표식이다. 옛 ref 태그가 남아 있어도 읽을 때 id 앞부분과 맞춰 찾으므로
+(`tw-retag-ids` 이전 기록, 손으로 넣은 ref) 그대로 해석된다.
 
 ## tw-focus
 
@@ -156,8 +159,8 @@ tw-candidates period   # 이번 주와 이번 달에 기록이 있는 모든 태
 
 | 모드 | 내용 |
 | --- | --- |
-| `active` | 표 하나. Workspace · Project · Ref · Title · Today · Week · Month · Total |
-| `todo` | 워크스페이스마다 `##`. Project · Ref · Title · Due · Total · Last |
+| `active` | 표 하나. Workspace · Project · Id · Title · Today · Week · Month · Total |
+| `todo` | 워크스페이스마다 `##`. Project · Id · Title · Due · Total · Last |
 | `period` | `## This week`과 `## This month` 두 구획. Project · Title · Status · Today · Week · Month · Total |
 
 `period`는 상태를 가리지 않는다. active·todo 태스크도, 이미 끝났거나 보류된 태스크도 그 기간에 기록이
@@ -178,7 +181,7 @@ tw-candidates period   # 이번 주와 이번 달에 기록이 있는 모든 태
 
 | 항목 | 내용 |
 | --- | --- |
-| Ref | aven ref. active · todo 표에 붙는다 |
+| Id | aven task id. active · todo 표에 붙는다 |
 | 정렬 | 워크스페이스 → 프로젝트 → (todo는 마감일 → 우선순위), period는 기간 시간 |
 | Title | active 30칸, todo 44칸, period 22칸 |
 | `legacy` | 기간 합계에서 빠진다. Total에만 들어간다 |
@@ -255,7 +258,7 @@ tw-legacy-import --import   # 실제 기록
 | 구간 배치 | 생성일부터 `ended_at`(없으면 어제)까지 하루씩 균등 분배 |
 | 하루 상한 | 8시간. 넘치면 시작일을 앞으로 늘린다 (4개 태스크가 해당) |
 | 겹침 방지 | 하루 안에서 자정부터 빈틈없이 이어 붙인다. 하루 합이 24시간을 넘으면 앞 날로 옮긴다 |
-| 태그 | `[<aven ref>, legacy]` |
+| 태그 | `[<task id>, legacy]` |
 
 원본 값은 누적 시간이라 구간이 아니다. 그래서 이 기록은 **지어낸 것**이고, `legacy` 태그로만 구분된다.
 Today · Week · Month 열은 이 태그를 빼고 세므로 최근 뷰에는 나타나지 않는다.
@@ -264,6 +267,19 @@ Today · Week · Month 열은 이 태그를 빼고 세므로 최근 뷰에는 �
 timew summary :tag legacy:week    # legacy 구간 확인
 timew delete :tag legacy          # 전부 제거
 ```
+
+## tw-retag-ids
+
+ledger의 태그를 display ref에서 task id로 한 번에 바꾸는 일회성 스크립트다. ref로 적힌 옛 구간과 id로
+적힌 새 구간이 섞이지 않게 한다.
+
+```sh
+tw-retag-ids            # 미리보기
+tw-retag-ids --yes      # 실제 변경 (데이터 디렉터리를 먼저 복사한다)
+```
+
+태스크로 해석되지 않는 태그(`email` 같은 자유 태그)는 건드리지 않고, `legacy` 표식도 유지한다. 실행
+전에 `~/.local/share/timewarrior.bak-<stamp>`로 데이터를 복사한다.
 
 ## 백업
 
@@ -315,6 +331,7 @@ aven-backup restore ~/.local/share/aven-backups/daily/timew-<stamp>.tar.gz
 | `bin/tw-title` | ref → 제목 조회 (알림에서 사용) |
 | `bin/tw-report` | 표를 markdown 버퍼로 열기 |
 | `bin/tw-legacy-import` | 이관된 누적 시간을 구간으로 지어내기 |
+| `bin/tw-retag-ids` | 옛 ref 태그를 task id로 바꾸기 |
 | `install.sh`, `uninstall.sh` | 설치와 제거 |
 
 키 바인딩은 `dot-config/aven/config.yaml`의 `tui.commands`에 있다.
