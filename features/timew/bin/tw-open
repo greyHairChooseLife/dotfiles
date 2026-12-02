@@ -139,6 +139,8 @@ mkdir -p "$cache"
 # Two columns:
 #   active | period report (week + month, meant for notes)
 #   todo   |
+# The active document holds the active and the urgent table, so its window is
+# sized to the document's display height and todo takes the rest of the column.
 active="$cache/candidates-active.md"
 todo="$cache/candidates-todo.md"
 period="$cache/period-$(date +%F).md"
@@ -163,13 +165,41 @@ vim_escape() { printf '%s' "${1//\'/\'\'}"; }
 layout="$cache/layout.vim"
 cat >"$layout" <<EOF
 execute 'edit ' . fnameescape('$(vim_escape "$active")')
+let g:tw_active_win = win_getid()
 execute 'vsplit ' . fnameescape('$(vim_escape "$period")')
 wincmd h
+set splitbelow
 execute 'split ' . fnameescape('$(vim_escape "$todo")')
 wincmd =
 wincmd h
 execute 'vertical resize ' . float2nr(&columns * 0.55)
-wincmd t
+call win_gotoid(g:tw_active_win)
+lua << LUA
+-- Screen rows, not buffer lines: a table wider than the window wraps and a
+-- rendered markdown table gains virtual border lines.
+local win = tonumber(vim.g.tw_active_win)
+
+local function fit()
+    if not vim.api.nvim_win_is_valid(win) then
+        return
+    end
+    local rows = vim.api.nvim_win_text_height(win, {}).all
+    local col = vim.fn.getwininfo(win)[1].wincol
+    local avail = 0
+    for _, info in ipairs(vim.fn.getwininfo()) do
+        if info.wincol == col then
+            avail = avail + info.height
+        end
+    end
+    local todo_min = 10
+    vim.api.nvim_win_set_height(win, math.max(math.min(rows, avail - todo_min), 1) + 5)
+end
+
+fit()
+-- RenderMarkdown draws table borders after startup, so fit again once the first
+-- render has settled.
+vim.defer_fn(fit, 300)
+LUA
 EOF
 
 open_wide nvim -n -S "$layout"

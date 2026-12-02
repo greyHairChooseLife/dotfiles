@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """One document per mode, for the candidate layout.
 
-  tw-candidates active   one table, grouped by workspace and project, with the
-                         time recorded today, this week, this month, and in total
+  tw-candidates active   the active tasks, then every urgent priority task that
+                         is not done or canceled (with a status column); each
+                         table is grouped by workspace and project and carries
+                         the time recorded today, this week, this month, and in
+                         total
   tw-candidates todo     grouped by workspace, one table per workspace
   tw-candidates period   one document with a week section and a month section,
                          every task that recorded time in the period, whatever
@@ -167,25 +170,53 @@ def render(headers, rows, right_from):
 
 
 def active_doc(entries, totals, shares):
-    rows = [r for r in entries if r[2] == "active"]
     print(f"# Active — {dt.date.today():%Y-%m-%d}\n")
-    if not rows:
-        print("Nothing active.")
-        return
-    rows.sort(key=lambda r: (r[6], r[5], -totals.get(r[0], 0), r[1]))
-    body = []
-    for task_id, title, _status, _priority, _due, project, workspace in rows:
-        body.append(
+    rows = [r for r in entries if r[2] == "active"]
+    if rows:
+        rows.sort(key=lambda r: (r[6], r[5], -totals.get(r[0], 0), r[1]))
+        body = [
             (
+                task_id,
                 workspace,
                 project,
-                task_id,
                 clip(title, TITLE_COLUMNS["active"]),
                 *[fmt(shares[task_id][name]) for name in WINDOWS],
                 fmt(totals.get(task_id, 0)),
             )
+            for task_id, title, _status, _priority, _due, project, workspace in rows
+        ]
+        render(("Id", "Workspace", "Project", "Title", *WINDOWS, "Total"), body, right_from=4)
+    else:
+        print("Nothing active.")
+    print()
+    urgent_doc(entries, totals, shares)
+
+
+def urgent_doc(entries, totals, shares):
+    """Urgent priority, whatever the status, as long as the task is open."""
+    print("**Urgent**\n")
+    rows = [r for r in entries if r[3] == "urgent" and r[2] not in ("done", "canceled")]
+    if not rows:
+        print("Nothing urgent.")
+        return
+    rows.sort(key=lambda r: (r[6], r[5], r[4] or "9999-99-99", r[1]))
+    body = [
+        (
+            task_id,
+            workspace,
+            project,
+            clip(title, TITLE_COLUMNS["active"]),
+            status,
+            *[fmt(shares[task_id][name]) for name in WINDOWS],
+            fmt(totals.get(task_id, 0)),
         )
-    render(("Workspace", "Project", "Id", "Title", *WINDOWS, "Total"), body, right_from=4)
+        for task_id, title, status, _priority, _due, project, workspace in rows
+    ]
+    render(
+        ("Id", "Workspace", "Project", "Title", "Status", *WINDOWS, "Total"),
+        body,
+        right_from=5,
+    )
 
 
 def todo_doc(entries, totals, last):
@@ -201,8 +232,8 @@ def todo_doc(entries, totals, last):
     for task_id, title, _status, _priority, due, project, workspace in rows:
         by_workspace[workspace].append(
             (
-                project,
                 task_id,
+                project,
                 clip(title, TITLE_COLUMNS["todo"]),
                 due or "",
                 fmt(totals.get(task_id, 0)),
@@ -211,7 +242,7 @@ def todo_doc(entries, totals, last):
         )
     for workspace in sorted(by_workspace):
         print(f"## {workspace}\n")
-        render(("Project", "Id", "Title", "Due", "Total", "Last"), by_workspace[workspace], right_from=4)
+        render(("Id", "Project", "Title", "Due", "Total", "Last"), by_workspace[workspace], right_from=4)
         print()
 
 

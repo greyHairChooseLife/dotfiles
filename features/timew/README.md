@@ -131,7 +131,7 @@ apply? [y/N]
 
 ```text
 +------------------------+---------------------------+
-| active                 |                           |
+| active + urgent        |                           |
 +------------------------+  period (week + month)    |
 | todo                   |                           |
 +------------------------+---------------------------+
@@ -139,6 +139,10 @@ apply? [y/N]
 
 왼쪽 열이 55%다. window 세 개이고, 오른쪽 period 창은 두 구획을 한 버퍼에 담는다. 세 버퍼 모두 수정할
 수 있다. 다만 active · todo는 열 때마다 다시 만들어지므로 거기 적은 글은 다음에 사라진다.
+
+두 window의 높이는 글 내용으로 정한다. active 창은 문서(active 표 + urgent 표)가 차지하는 화면 줄
+수만큼 커지고, 남는 높이를 todo가 쓴다. todo에도 최소 8줄은 남긴다. 감싸진 줄과
+RenderMarkdown이 그리는 표 경계 줄까지 세므로, 표가 창보다 넓어도 잘리지 않는다.
 
 period 창은 필기용이라 다르게 동작한다. 생성 당시 내용의 sha256을 옆에 두고, 파일이 그대로면 다시
 생성하고, 손대서 내용이 달라졌으면 그날은 그대로 둔다. 강제로 새로 만들려면:
@@ -160,9 +164,27 @@ tw-candidates period   # 이번 주와 이번 달에 기록이 있는 모든 태
 
 | 모드 | 내용 |
 | --- | --- |
-| `active` | 표 하나. Workspace · Project · Id · Title · Today · Week · Month · Total |
-| `todo` | 워크스페이스마다 `##`. Project · Id · Title · Due · Total · Last |
+| `active` | 표 두 개. Active는 active 상태, Urgent는 우선순위 urgent다. 둘 다 Id · Workspace · Project · Title · Today · Week · Month · Total이고, Urgent에만 Status가 붙는다 |
+| `todo` | 워크스페이스마다 `##`. Id · Project · Title · Due · Total · Last |
 | `period` | `## This week`과 `## This month` 두 구획. Project · Title · Status · Today · Week · Month · Total |
+
+`Urgent` 표는 우선순위가 `urgent`인 태스크를 상태와 상관없이 모은다. 끝난 태스크(`done`, `canceled`)만
+빼고, 그래서 Status 열이 하나 더 붙는다. 같은 태스크가 Active나 Todo 표에도 그대로 남는다. 상태가
+다르면 다른 표에 동시에 나올 수 있다는 뜻이다. 정렬은 워크스페이스 → 프로젝트 → 마감일 → 제목이다.
+
+```text
+# Active — 2026-12-03
+
+| Id               | Workspace | Project  | Title                          | Today | Week | Month |   Total |
+|------------------|-----------|----------|--------------------------------|------:|-----:|------:|--------:|
+| 7R0RH2HW684QZ680 | study     | 42school | get_next_line: read subject, … |       |      |       | 44h 24m |
+
+## Urgent
+
+| Id               | Workspace | Project         | Title                | Status | Today | Week | Month | Total |
+|------------------|-----------|-----------------|----------------------|--------|------:|-----:|------:|------:|
+| S5551ND4KQGAD5BX | systems   | task-management | Triage current tasks | todo   |       |      |       |       |
+```
 
 `period`는 상태를 가리지 않는다. active·todo 태스크도, 이미 끝났거나 보류된 태스크도 그 기간에 기록이
 있으면 들어간다. 각 구획은 그 기간의 시간 내림차순이라 "이번 주에 어디로 갔나"를 바로 본다.
@@ -182,9 +204,9 @@ tw-candidates period   # 이번 주와 이번 달에 기록이 있는 모든 태
 
 | 항목 | 내용 |
 | --- | --- |
-| Id | aven task id. active · todo 표에 붙는다 |
-| 정렬 | 워크스페이스 → 프로젝트 → (todo는 마감일 → 우선순위), period는 기간 시간 |
-| Title | active 30칸, todo 44칸, period 22칸 |
+| Id | aven task id. Id 열이 있는 표는 맨 왼쪽에 둔다 (active · urgent · todo) |
+| 정렬 | 워크스페이스 → 프로젝트 → (urgent는 마감일, todo는 마감일 → 우선순위), period는 기간 시간 |
+| Title | active·urgent 30칸, todo 44칸, period 22칸 |
 | `legacy` | 기간 합계에서 빠진다. Total에만 들어간다 |
 
 열 너비와 제목 자르기는 글자 수가 아니라 터미널 칸으로 센다. 한글·한자 글리프는 두 칸을 차지하므로,
