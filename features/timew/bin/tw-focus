@@ -75,14 +75,19 @@ def shorten(text):
 
 
 def load_tasks(db):
-    """Map every aven ref, in every workspace, to its title, project, workspace."""
+    """Map every task id to its title, project and workspace.
+
+    timew tags carry a display ref, and a display ref is derived from the
+    project prefix and the task id. A prefix rename, a task move, or a suffix
+    that grew because two ids collided all break the string, so tags are matched
+    on the ref suffix - which is a slice of the id - rather than on the ref.
+    """
     if not os.path.exists(db):
         return {}
     conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
     rows = conn.execute(
         """
-        select p.prefix || '-' || substr(t.id, 1, 4) as ref,
-               t.title, p.name, w.name
+        select t.id, t.title, p.name, w.name
         from tasks t
         join projects p on p.id = t.project_id
         join workspaces w on w.id = p.workspace_id
@@ -90,9 +95,20 @@ def load_tasks(db):
     ).fetchall()
     conn.close()
     return {
-        ref: {"title": title, "project": project, "workspace": workspace}
-        for ref, title, project, workspace in rows
+        task_id: {"title": title, "project": project, "workspace": workspace}
+        for task_id, title, project, workspace in rows
     }
+
+
+def resolve_tag(tag, tasks):
+    """Task behind a timew tag: exact id first, then a unique id prefix."""
+    if tag in tasks:
+        return tag
+    suffix = tag.rsplit("-", 1)[-1].upper()
+    if not 4 <= len(suffix) <= 16 or not suffix.isalnum():
+        return None
+    hits = [task_id for task_id in tasks if task_id.startswith(suffix)]
+    return hits[0] if len(hits) == 1 else None
 
 
 def width(text):
@@ -164,7 +180,8 @@ def collect(db):
     entries = []
     tasks = load_tasks(db)
     for tag, values in sums.items():
-        info = tasks.get(tag) or {}
+        task_id = resolve_tag(tag, tasks)
+        info = tasks.get(task_id, {}) if task_id else {}
         title = info.get("title") or tag
         entries.append(
             {

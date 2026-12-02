@@ -93,8 +93,13 @@ def spans():
     }
 
 
-def recorded():
-    """Per-tag totals, last local date, and the current day/week/month shares."""
+def recorded(ids):
+    """Per-task totals, last local date, and the current day/week/month shares.
+
+    Tags carry a display ref, and that string changes when a project prefix
+    changes, when a task moves, or when a suffix grows to break a collision. The
+    ref suffix is a slice of the task id, so tags are matched on that instead.
+    """
     totals = defaultdict(float)
     shares = defaultdict(lambda: defaultdict(float))
     last = {}
@@ -105,18 +110,27 @@ def recorded():
             continue
         tags = iv["tags"]
         tag = tags[0]
+        key = tag if tag in ids else None
+        if key is None:
+            suffix = tag.rsplit("-", 1)[-1].upper()
+            if 4 <= len(suffix) <= 16 and suffix.isalnum():
+                hits = [task_id for task_id in ids if task_id.startswith(suffix)]
+                if len(hits) == 1:
+                    key = hits[0]
+        if key is None:
+            key = tag
         start = parse_local(iv["start"])
         end = parse_local(iv["end"]) if iv.get("end") else now
         if end <= start:
             continue
-        totals[tag] += (end - start).total_seconds()
+        totals[key] += (end - start).total_seconds()
         if "legacy" not in tags:
             for name, (low, high) in window.items():
                 overlap = (min(end, high) - max(start, low)).total_seconds()
                 if overlap > 0:
-                    shares[tag][name] += overlap
-        if tag not in last or end.date() > last[tag]:
-            last[tag] = end.date()
+                    shares[key][name] += overlap
+        if key not in last or end.date() > last[key]:
+            last[key] = end.date()
     return totals, shares, last
 
 
@@ -124,7 +138,7 @@ def tasks(db):
     conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
     rows = conn.execute(
         """
-        select p.prefix || '-' || substr(t.id, 1, 4) as ref,
+        select t.id, p.prefix || '-' || substr(t.id, 1, 4) as ref,
                t.title, t.status, t.priority, t.due_on, p.name, w.name
         from tasks t
         join projects p on p.id = t.project_id
@@ -154,46 +168,46 @@ def render(headers, rows, right_from):
 
 
 def active_doc(entries, totals, shares):
-    rows = [r for r in entries if r[2] == "active"]
+    rows = [r for r in entries if r[3] == "active"]
     print(f"# Active — {dt.date.today():%Y-%m-%d}\n")
     if not rows:
         print("Nothing active.")
         return
-    rows.sort(key=lambda r: (r[6], r[5], -totals.get(r[0], 0), r[1]))
+    rows.sort(key=lambda r: (r[7], r[6], -totals.get(r[0], 0), r[2]))
     body = []
-    for ref, title, _status, _priority, _due, project, workspace in rows:
+    for task_id, ref, title, _status, _priority, _due, project, workspace in rows:
         body.append(
             (
                 workspace,
                 project,
                 ref,
                 clip(title, TITLE_COLUMNS["active"]),
-                *[fmt(shares[ref][name]) for name in WINDOWS],
-                fmt(totals.get(ref, 0)),
+                *[fmt(shares[task_id][name]) for name in WINDOWS],
+                fmt(totals.get(task_id, 0)),
             )
         )
     render(("Workspace", "Project", "Ref", "Title", *WINDOWS, "Total"), body, right_from=4)
 
 
 def todo_doc(entries, totals, last):
-    rows = [r for r in entries if r[2] == "todo"]
+    rows = [r for r in entries if r[3] == "todo"]
     print(f"# Todo — {dt.date.today():%Y-%m-%d}\n")
     if not rows:
         print("Nothing to do.")
         return
     rows.sort(
-        key=lambda r: (r[6], r[5], r[4] or "9999-99-99", -PRIORITY.get(r[3], 0), r[1])
+        key=lambda r: (r[7], r[6], r[5] or "9999-99-99", -PRIORITY.get(r[4], 0), r[2])
     )
     by_workspace = defaultdict(list)
-    for ref, title, _status, _priority, due, project, workspace in rows:
+    for task_id, ref, title, _status, _priority, due, project, workspace in rows:
         by_workspace[workspace].append(
             (
                 project,
                 ref,
                 clip(title, TITLE_COLUMNS["todo"]),
                 due or "",
-                fmt(totals.get(ref, 0)),
-                last[ref].isoformat() if ref in last else "",
+                fmt(totals.get(task_id, 0)),
+                last[task_id].isoformat() if task_id in last else "",
             )
         )
     for workspace in sorted(by_workspace):
@@ -217,16 +231,16 @@ def period_doc(entries, totals, shares):
         if not rows:
             print(f"Nothing recorded this {name.lower()}.\n")
             continue
-        rows.sort(key=lambda r: (-shares[r[0]][name], r[1]))
+        rows.sort(key=lambda r: (-shares[r[0]][name], r[2]))
         body = [
             (
                 clip(project, PROJECT_COLUMNS),
                 clip(title, TITLE_COLUMNS["period"]),
                 status,
-                *[fmt(shares[ref][axis]) for axis in WINDOWS],
-                fmt(totals.get(ref, 0)),
+                *[fmt(shares[task_id][axis]) for axis in WINDOWS],
+                fmt(totals.get(task_id, 0)),
             )
-            for ref, title, status, _priority, _due, project, _workspace in rows
+            for task_id, _ref, title, status, _priority, _due, project, _workspace in rows
         ]
         render(("Project", "Title", "Status", *WINDOWS, "Total"), body, right_from=3)
         print()
@@ -256,8 +270,8 @@ def main():
     if not os.path.exists(db):
         sys.exit(f"database not found: {db}")
 
-    totals, shares, last = recorded()
     entries = tasks(db)
+    totals, shares, last = recorded({row[0] for row in entries})
     if mode == "active":
         active_doc(entries, totals, shares)
     elif mode == "todo":
