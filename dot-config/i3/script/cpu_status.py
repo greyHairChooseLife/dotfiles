@@ -7,13 +7,20 @@ Replaces C:%usage with btop-style calculation:
   usage = (total - idle) / total
 
 i3status 2.15 drops iowait/irq/softirq/steal from its denominator, which
-inflates the number on IO-heavy machines.
+inflates the number on IO-heavy machines. i3status also colors the block from
+that inflated number, so the color is recomputed here from the patched value.
 """
 
 import json
 import sys
 
 STAT_PATH = "/proc/stat"
+
+# Must match color_degraded / color_bad in i3status.conf.
+WARN_AT = 70
+BAD_AT = 90
+WARN_COLOR = "#ffff00"
+BAD_COLOR = "#ff0000"
 
 # user nice system idle iowait irq softirq steal guest guest_nice
 prev = None
@@ -27,13 +34,21 @@ def read_cpu():
     raise RuntimeError("no aggregate cpu line in /proc/stat")
 
 
-def get_cpu_string():
+def cpu_color(usage):
+    if usage >= BAD_AT:
+        return BAD_COLOR
+    if usage >= WARN_AT:
+        return WARN_COLOR
+    return None
+
+
+def get_cpu_usage():
     global prev
     curr = read_cpu()
     last, prev = prev, curr
 
     if last is None:
-        return "C:0%"
+        return 0
 
     delta = [c - p for c, p in zip(curr, last)]
     total = sum(delta) - sum(delta[8:])  # guest, guest_nice counted in user/nice
@@ -42,8 +57,7 @@ def get_cpu_string():
         usage = 0
     else:
         usage = round(100 * (total - idle) / total)
-    usage = max(0, min(100, usage))
-    return f"C:{usage}%"
+    return max(0, min(100, usage))
 
 
 def patch_line(line):
@@ -63,11 +77,17 @@ def patch_line(line):
     except json.JSONDecodeError:
         return line
 
-    cpu_str = get_cpu_string()
+    usage = get_cpu_usage()
+    cpu_str = f"C:{usage:02d}%"
     for block in blocks:
         if block.get("name") == "cpu_usage":
             block["full_text"] = cpu_str + " "
             block["short_text"] = cpu_str
+            color = cpu_color(usage)
+            if color:
+                block["color"] = color
+            else:
+                block.pop("color", None)
     return prefix + json.dumps(blocks, ensure_ascii=False)
 
 
