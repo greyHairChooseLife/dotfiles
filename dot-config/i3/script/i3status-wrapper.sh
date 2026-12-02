@@ -18,4 +18,4 @@ else
     cp "$CONF" "$TMP"
 fi
 
-exec i3status -c "$TMP" | python3 "$HOME/.config/i3/script/cpu_status.py" | python3 "$HOME/.config/i3/script/mem_status.py" | python3 "$HOME/.config/i3/script/cpu_governor.py"
+exec i3status -c "$TMP" | python3 "$HOME/.config/i3/script/timew_status.py" | python3 "$HOME/.config/i3/script/cpu_status.py" | python3 "$HOME/.config/i3/script/mem_status.py" | python3 "$HOME/.config/i3/script/cpu_governor.py"
