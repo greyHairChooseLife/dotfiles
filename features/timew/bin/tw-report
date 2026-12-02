@@ -3,9 +3,9 @@
 #
 # One table covers today, this week, this month, and all time.
 #
-# From the Aven TUI the command receives its context JSON on stdin and opens the
-# buffer in a tmux split or a Ghostty window, the same way aven-task-detail does.
-# Outside those it prints the path of the rendered file.
+# The report is wide, so it opens in a whole tmux window (like the candidate
+# grid), not in a split pane. From the Aven TUI the command receives its context
+# JSON on stdin; outside tmux it opens a Ghostty window, or prints the path.
 set -euo pipefail
 
 focus_args=()
@@ -27,7 +27,7 @@ report="$cache/$(date +%F).md"
 tw-focus "${focus_args[@]}" > "$report"
 
 if [ -n "${TMUX:-}" ] && command -v tmux >/dev/null 2>&1; then
-    tmux split-window -h -c "$PWD" "nvim -R $(printf '%q' "$report")"
+    tmux new-window -n "report: global tasks" -c "$PWD" "nvim -R $(printf '%q' "$report")"
 elif command -v ghostty >/dev/null 2>&1; then
     ghostty -e nvim -R "$report" >/dev/null 2>&1 &
 else
