@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# Open what deserves attention right now, in a sibling pane or a new window.
+#
+#   tw-open            interval running -> aven on that task
+#                      nothing running  -> the candidate grid
+#   tw-open --grid     always the candidate grid
+#   tw-open --refresh  rebuild the period report even if it was edited
+#
+# The period report is the one buffer meant for scribbling. It is regenerated
+# until you edit it: once its content no longer matches the recorded checksum,
+# it is left alone for the rest of the day. Pass --refresh to rebuild it.
+#
+# Mirrors aven-task-detail: a horizontal tmux split inside tmux, a Ghostty
+# window otherwise. aven resolves refs only inside the active workspace, so the
+# task's own workspace key is passed along; that is what makes this work for a
+# task living in another workspace than the TUI you are looking at.
+set -euo pipefail
+
+bin=$(dirname "$(readlink -f "$0")")
+
+if [ ! -t 0 ]; then
+    cat >/dev/null
+fi
+
+grid=0
+refresh=0
+for arg in "$@"; do
+    case "$arg" in
+    --grid) grid=1 ;;
+    --refresh) refresh=1 ;;
+    *) echo "usage: tw-open [--grid] [--refresh]" >&2; exit 2 ;;
+    esac
+done
+
+# open_split <command...>: sibling pane, new window, or a message.
+open_split() {
+    if [ -n "${TMUX:-}" ] && command -v tmux >/dev/null 2>&1; then
+        tmux split-window -h -c "$PWD" "$(printf '%q ' "$@")"
+    elif command -v ghostty >/dev/null 2>&1; then
+        ghostty -e "$@" >/dev/null 2>&1 &
+    else
+        echo "tw-open: run inside tmux or install ghostty" >&2
+        return 1
+    fi
+}
+
+# open_wide <command...>: a whole tmux window. The two reports sit side by side
+# in nvim, so a split pane would leave each table a quarter of the screen.
+open_wide() {
+    if [ -n "${TMUX:-}" ] && command -v tmux >/dev/null 2>&1; then
+        tmux new-window -n "report: tasks" -c "$PWD" "$(printf '%q ' "$@")"
+    elif command -v ghostty >/dev/null 2>&1; then
+        ghostty -e "$@" >/dev/null 2>&1 &
+    else
+        echo "tw-open: run inside tmux or install ghostty" >&2
+        return 1
+    fi
+}
+
+ref=""
+if [ "$grid" = "0" ]; then
+    ref=$(timew get dom.active.tags.1 2>/dev/null || true)
+fi
+
+if [ -n "$ref" ]; then
+    aven=$(command -v aven || echo "$HOME/.local/bin/aven")
+    cmd=("$aven")
+    workspace=$("$bin/tw-workspace" "$ref" || true)
+    if [ -n "$workspace" ]; then
+        cmd+=(--workspace "$workspace")
+    fi
+    cmd+=(tui "$ref")
+    open_split "${cmd[@]}"
+    exit $?
+fi
+
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/aven/focus"
+mkdir -p "$cache"
+
+# Two columns:
+#   active | period report (week + month, meant for notes)
+#   todo   |
+active="$cache/candidates-active.md"
+todo="$cache/candidates-todo.md"
+period="$cache/period-$(date +%F).md"
+stamp="$period.sha"
+
+"$bin/tw-candidates" active >"$active"
+"$bin/tw-candidates" todo >"$todo"
+
+build=0
+if [ "$refresh" = "1" ] || [ ! -f "$period" ] || [ ! -f "$stamp" ]; then
+    build=1
+elif [ "$(sha256sum "$period" | cut -d' ' -f1)" = "$(cat "$stamp")" ]; then
+    build=1
+fi
+if [ "$build" = "1" ]; then
+    "$bin/tw-candidates" period >"$period"
+    sha256sum "$period" | cut -d' ' -f1 >"$stamp"
+fi
+
+vim_escape() { printf '%s' "${1//\'/\'\'}"; }
+
+layout="$cache/layout.vim"
+cat >"$layout" <<EOF
+execute 'edit ' . fnameescape('$(vim_escape "$active")')
+execute 'vsplit ' . fnameescape('$(vim_escape "$period")')
+wincmd h
+execute 'split ' . fnameescape('$(vim_escape "$todo")')
+wincmd =
+wincmd h
+execute 'vertical resize ' . float2nr(&columns * 0.55)
+wincmd t
+EOF
+
+open_wide nvim -n -S "$layout"

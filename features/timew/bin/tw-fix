@@ -1,0 +1,194 @@
+#!/usr/bin/env bash
+# Adjust one task's recorded time, its newest interval first.
+#
+#   tw-fix TIME-YHBF -80   drop 80 minutes from that task's recorded time
+#   tw-fix TIME-YHBF +15   let its newest interval run 15 minutes longer
+#
+# Only intervals carrying the task's ref are touched; other tasks keep their
+# time. Fabricated `legacy` intervals are ignored.
+#
+# A negative amount walks back through that task's intervals. Ones that fall
+# entirely inside the window are deleted; the one straddling the boundary is
+# shortened so that exactly N minutes disappear. A running interval counts up to
+# now, and is stopped when it is the one being shortened.
+#
+# A positive amount only extends the newest interval, and only when it is closed.
+#
+# The plan is printed and needs confirmation, because it can delete intervals.
+# Pass --yes to skip the question; it is required when stdin is not a terminal.
+set -euo pipefail
+
+bin=$(dirname "$(readlink -f "$0")")
+
+usage() {
+    echo "usage: tw-fix <aven-ref> -<minutes> | +<minutes> [--yes]" >&2
+    echo "  tw-fix TIME-YHBF -80   drop 80 minutes from that task" >&2
+    echo "  tw-fix TIME-YHBF +15   extend its newest interval by 15 minutes" >&2
+    exit 2
+}
+
+human() { # seconds -> 1h 02m / 12m
+    local s=$1 h m
+    h=$((s / 3600))
+    m=$((s % 3600 / 60))
+    if [ "$h" -gt 0 ]; then printf '%dh %02dm' "$h" "$m"; else printf '%dm' "$m"; fi
+}
+
+compact_to_iso() {
+    local raw=$1
+    printf '%s-%s-%sT%s:%s:%sZ' \
+        "${raw:0:4}" "${raw:4:2}" "${raw:6:2}" \
+        "${raw:9:2}" "${raw:11:2}" "${raw:13:2}"
+}
+
+clock() { date -d "@$1" +%H:%M; }
+
+# Global interval reference ("@3") for a start timestamp. Ids renumber as
+# intervals are deleted, so this is recomputed for every action.
+ref_of_start() {
+    local want=$1 i total
+    local -a starts
+    mapfile -t starts < <(timew export | jq -r '.[].start')
+    total=${#starts[@]}
+    for i in "${!starts[@]}"; do
+        if [ "${starts[$i]}" = "$want" ]; then
+            printf '@%d' "$((total - i))"
+            return 0
+        fi
+    done
+    return 1
+}
+
+ref=""
+amount=""
+assume_yes=0
+for arg in "$@"; do
+    case "$arg" in
+    --yes) assume_yes=1 ;;
+    -[0-9]* | +[0-9]*) amount=$arg ;;
+    *)
+        if [ -z "$ref" ]; then ref=$arg; else usage; fi
+        ;;
+    esac
+done
+
+[ -n "$ref" ] && [ -n "$amount" ] || usage
+[[ $amount =~ ^([+-])([0-9]{1,4})$ ]] || usage
+sign=${BASH_REMATCH[1]}
+minutes=${BASH_REMATCH[2]}
+if [ "$minutes" -le 0 ]; then
+    usage
+fi
+
+title=$("$bin/tw-title" "$ref")
+
+mine=$(timew export | jq -c --arg ref "$ref" '
+    [ .[] | select((.tags // []) | index($ref) != null)
+          | select((.tags // []) | index("legacy") == null) ]
+')
+if [ "$(jq 'length' <<<"$mine")" = "0" ]; then
+    echo "tw-fix: no recorded time for $ref ($title)" >&2
+    exit 1
+fi
+
+if [ "$sign" = "+" ]; then
+    last=$(jq -c '.[-1]' <<<"$mine")
+    if [ "$(jq -r 'has("end")' <<<"$last")" != "true" ]; then
+        echo "tw-fix: that interval is still running and already counts to now" >&2
+        exit 1
+    fi
+    start_raw=$(jq -r '.start' <<<"$last")
+    end_raw=$(jq -r '.end' <<<"$last")
+    start_epoch=$(date -d "$(compact_to_iso "$start_raw")" +%s)
+    end_epoch=$(date -d "$(compact_to_iso "$end_raw")" +%s)
+    length=$((end_epoch - start_epoch))
+    printf 'extend  %s  %s -> %s  %s -> %s\n' \
+        "$title" "$(clock "$start_epoch")" "$(clock "$end_epoch")" \
+        "$(human "$length")" "$(human $((length + minutes * 60)))"
+    if [ "$assume_yes" != "1" ]; then
+        [ -t 0 ] || { echo "tw-fix: pass --yes when stdin is not a terminal" >&2; exit 1; }
+        read -r -p "apply? [y/N] " reply
+        case "$reply" in y | Y) ;; *) echo "cancelled"; exit 0 ;; esac
+    fi
+    id=$(ref_of_start "$start_raw")
+    timew lengthen "$id" "${minutes}mins" >/dev/null
+    exit 0
+fi
+
+now=$(date +%s)
+remaining=$((minutes * 60))
+total=$remaining
+processed=0
+partial=0
+
+plan=()
+
+while IFS=$'\t' read -r start end; do
+    [ -n "$start" ] || continue
+    start_epoch=$(date -d "$(compact_to_iso "$start")" +%s)
+    if [ "$end" = "null" ]; then
+        end_epoch=$now
+        is_open=1
+    else
+        end_epoch=$(date -d "$(compact_to_iso "$end")" +%s)
+        is_open=0
+    fi
+    length=$((end_epoch - start_epoch))
+    processed=$((processed + length))
+
+    if [ "$remaining" -ge "$length" ]; then
+        plan+=("delete"$'\t'"$start"$'\t'"$start_epoch"$'\t'"$end_epoch"$'\t'"$length"$'\t'"$is_open")
+        remaining=$((remaining - length))
+    else
+        partial=$remaining
+        plan+=("shorten"$'\t'"$start"$'\t'"$start_epoch"$'\t'"$end_epoch"$'\t'"$length"$'\t'"$is_open")
+        remaining=0
+        break
+    fi
+done < <(jq -r 'reverse[] | "\(.start)\t\(.end // "null")"' <<<"$mine")
+
+# Asking for more than the task has is allowed: everything goes. The plan below
+# says so before the confirmation.
+overshoot=0
+[ "$remaining" -gt 0 ] && overshoot=1
+
+if [ "$overshoot" = "1" ]; then
+    printf 'remove %s from %s (all recorded time; -%s asked)\n' \
+        "$(human "$processed")" "$title" "$minutes"
+else
+    printf 'remove %s from %s\n' "$(human "$total")" "$title"
+fi
+for line in "${plan[@]}"; do
+    IFS=$'\t' read -r kind _ start_epoch end_epoch length is_open <<<"$line"
+    running=""
+    [ "$is_open" = "1" ] && running=" (running)"
+    if [ "$kind" = "delete" ]; then
+        printf '  delete   %s -> %s  %s%s\n' \
+            "$(clock "$start_epoch")" "$(clock "$end_epoch")" "$(human "$length")" "$running"
+    else
+        printf '  shorten  %s -> %s  %s -> %s%s\n' \
+            "$(clock "$start_epoch")" "$(clock "$end_epoch")" \
+            "$(human "$length")" "$(human $((length - partial)))" "$running"
+    fi
+done
+
+if [ "$assume_yes" != "1" ]; then
+    [ -t 0 ] || { echo "tw-fix: pass --yes when stdin is not a terminal" >&2; exit 1; }
+    read -r -p "apply? [y/N] " reply
+    case "$reply" in y | Y) ;; *) echo "cancelled"; exit 0 ;; esac
+fi
+
+for line in "${plan[@]}"; do
+    IFS=$'\t' read -r kind start_raw start_epoch end_epoch length is_open <<<"$line"
+    id=$(ref_of_start "$start_raw") || {
+        echo "tw-fix: interval $start_raw vanished, stopping" >&2
+        exit 1
+    }
+    if [ "$kind" = "delete" ]; then
+        timew delete "$id" >/dev/null
+    elif [ "$is_open" = "1" ]; then
+        timew stop "$(date -d "@$((end_epoch - partial))" '+%Y-%m-%dT%H:%M:%S')" >/dev/null
+    else
+        timew shorten "$id" "$((partial / 60))mins" >/dev/null
+    fi
+done

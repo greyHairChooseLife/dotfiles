@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+"""One document per mode, for the candidate layout.
+
+  tw-candidates active   one table, grouped by workspace and project, with the
+                         time recorded today, this week, this month, and in total
+  tw-candidates todo     grouped by workspace, one table per workspace
+  tw-candidates period   one document with a week section and a month section,
+                         every task that recorded time in the period, whatever
+                         its status
+
+Every document carries the task ref. Widths are measured in terminal columns,
+not characters: a CJK glyph takes two, so a plain len() produces tables wider
+than their separators.
+
+Usage: tw-candidates <active|todo|period> [--db PATH]
+"""
+
+import datetime as dt
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+import unicodedata
+from collections import defaultdict
+
+DB_DEFAULT = os.path.expanduser("~/.local/state/aven/db.sqlite")
+PRIORITY = {"urgent": 4, "high": 3, "medium": 2, "low": 1, "none": 0}
+TITLE_COLUMNS = {"active": 30, "todo": 44, "period": 22}
+PROJECT_COLUMNS = 18
+WINDOWS = ("Today", "Week", "Month")
+USAGE = "usage: tw-candidates <active|todo|period> [--db PATH]"
+
+
+def run(cmd):
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True)
+    except FileNotFoundError:
+        sys.exit(f"{cmd[0]}: command not found")
+    if res.returncode != 0:
+        sys.exit(f"{cmd[0]}: {res.stderr.strip() or 'failed'}")
+    return res.stdout
+
+
+def width(text):
+    """Terminal columns for text: full-width characters count as two."""
+    return sum(2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1 for ch in text)
+
+
+def clip(text, columns):
+    """Cut to a column budget, adding an ellipsis when something was dropped."""
+    if width(text) <= columns:
+        return text
+    out = ""
+    for ch in text:
+        if width(out + ch) > columns - 1:
+            break
+        out += ch
+    return out + "…"
+
+
+def fmt(sec):
+    sec = int(round(sec))
+    if sec <= 0:
+        return ""
+    h, rem = divmod(sec, 3600)
+    m, _ = divmod(rem, 60)
+    if h:
+        return f"{h}h {m:02d}m"
+    return f"{m}m" if m else "<1m"
+
+
+def parse_local(stamp):
+    return (
+        dt.datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+        .astimezone()
+        .replace(tzinfo=None)
+    )
+
+
+def spans():
+    today = dt.date.today()
+    day_start = dt.datetime.combine(today, dt.time())
+    week_start = day_start - dt.timedelta(days=today.weekday())
+    month_start = dt.datetime.combine(today.replace(day=1), dt.time())
+    month_end = dt.datetime.combine(
+        (today.replace(day=28) + dt.timedelta(days=4)).replace(day=1), dt.time()
+    )
+    return {
+        "Today": (day_start, day_start + dt.timedelta(days=1)),
+        "Week": (week_start, week_start + dt.timedelta(days=7)),
+        "Month": (month_start, month_end),
+    }
+
+
+def recorded():
+    """Per-tag totals, last local date, and the current day/week/month shares."""
+    totals = defaultdict(float)
+    shares = defaultdict(lambda: defaultdict(float))
+    last = {}
+    window = spans()
+    now = dt.datetime.now()
+    for iv in json.loads(run(["timew", "export"])):
+        if "start" not in iv or not iv.get("tags"):
+            continue
+        tags = iv["tags"]
+        tag = tags[0]
+        start = parse_local(iv["start"])
+        end = parse_local(iv["end"]) if iv.get("end") else now
+        if end <= start:
+            continue
+        totals[tag] += (end - start).total_seconds()
+        if "legacy" not in tags:
+            for name, (low, high) in window.items():
+                overlap = (min(end, high) - max(start, low)).total_seconds()
+                if overlap > 0:
+                    shares[tag][name] += overlap
+        if tag not in last or end.date() > last[tag]:
+            last[tag] = end.date()
+    return totals, shares, last
+
+
+def tasks(db):
+    conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    rows = conn.execute(
+        """
+        select p.prefix || '-' || substr(t.id, 1, 4) as ref,
+               t.title, t.status, t.priority, t.due_on, p.name, w.name
+        from tasks t
+        join projects p on p.id = t.project_id
+        join workspaces w on w.id = p.workspace_id
+        where t.deleted = 0 and t.is_epic = 0
+        """
+    ).fetchall()
+    conn.close()
+    return rows
+
+
+def render(headers, rows, right_from):
+    widths = [max(width(r[i]) for r in [headers, *rows]) for i in range(len(headers))]
+
+    def cell(text, index):
+        pad = " " * (widths[index] - width(text))
+        return pad + text if index >= right_from else text + pad
+
+    print("| " + " | ".join(cell(h, i) for i, h in enumerate(headers)) + " |")
+    seps = [
+        "-" * (w + 1) + ":" if i >= right_from else "-" * (w + 2)
+        for i, w in enumerate(widths)
+    ]
+    print("|" + "|".join(seps) + "|")
+    for row in rows:
+        print("| " + " | ".join(cell(c, i) for i, c in enumerate(row)) + " |")
+
+
+def active_doc(entries, totals, shares):
+    rows = [r for r in entries if r[2] == "active"]
+    print(f"# Active — {dt.date.today():%Y-%m-%d}\n")
+    if not rows:
+        print("Nothing active.")
+        return
+    rows.sort(key=lambda r: (r[6], r[5], -totals.get(r[0], 0), r[1]))
+    body = []
+    for ref, title, _status, _priority, _due, project, workspace in rows:
+        body.append(
+            (
+                workspace,
+                project,
+                ref,
+                clip(title, TITLE_COLUMNS["active"]),
+                *[fmt(shares[ref][name]) for name in WINDOWS],
+                fmt(totals.get(ref, 0)),
+            )
+        )
+    render(("Workspace", "Project", "Ref", "Title", *WINDOWS, "Total"), body, right_from=4)
+
+
+def todo_doc(entries, totals, last):
+    rows = [r for r in entries if r[2] == "todo"]
+    print(f"# Todo — {dt.date.today():%Y-%m-%d}\n")
+    if not rows:
+        print("Nothing to do.")
+        return
+    rows.sort(
+        key=lambda r: (r[6], r[5], r[4] or "9999-99-99", -PRIORITY.get(r[3], 0), r[1])
+    )
+    by_workspace = defaultdict(list)
+    for ref, title, _status, _priority, due, project, workspace in rows:
+        by_workspace[workspace].append(
+            (
+                project,
+                ref,
+                clip(title, TITLE_COLUMNS["todo"]),
+                due or "",
+                fmt(totals.get(ref, 0)),
+                last[ref].isoformat() if ref in last else "",
+            )
+        )
+    for workspace in sorted(by_workspace):
+        print(f"## {workspace}\n")
+        render(("Project", "Ref", "Title", "Due", "Total", "Last"), by_workspace[workspace], right_from=4)
+        print()
+
+
+def period_doc(entries, totals, shares):
+    """Every task with recorded time in the week and in the month."""
+    windows = spans()
+    print(f"# Period — {dt.date.today():%Y-%m-%d}\n")
+
+    for name, head in (
+        ("Week", f"This week — {windows['Week'][0]:%Y-%m-%d} .. "
+                 f"{windows['Week'][1] - dt.timedelta(days=1):%Y-%m-%d}"),
+        ("Month", f"This month — {windows['Month'][0]:%Y-%m}"),
+    ):
+        print(f"## {head}\n")
+        rows = [r for r in entries if shares[r[0]][name] > 0]
+        if not rows:
+            print(f"Nothing recorded this {name.lower()}.\n")
+            continue
+        rows.sort(key=lambda r: (-shares[r[0]][name], r[1]))
+        body = [
+            (
+                clip(project, PROJECT_COLUMNS),
+                clip(title, TITLE_COLUMNS["period"]),
+                status,
+                *[fmt(shares[ref][axis]) for axis in WINDOWS],
+                fmt(totals.get(ref, 0)),
+            )
+            for ref, title, status, _priority, _due, project, _workspace in rows
+        ]
+        render(("Project", "Title", "Status", *WINDOWS, "Total"), body, right_from=3)
+        print()
+
+
+def main():
+    mode = ""
+    db = DB_DEFAULT
+    args = sys.argv[1:]
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg == "--db":
+            if i + 1 >= len(args):
+                sys.exit("--db needs a value")
+            db = args[i + 1]
+            i += 2
+            continue
+        if arg in ("active", "todo", "period") and not mode:
+            mode = arg
+            i += 1
+            continue
+        sys.exit(USAGE)
+
+    if not mode:
+        sys.exit(USAGE)
+    if not os.path.exists(db):
+        sys.exit(f"database not found: {db}")
+
+    totals, shares, last = recorded()
+    entries = tasks(db)
+    if mode == "active":
+        active_doc(entries, totals, shares)
+    elif mode == "todo":
+        todo_doc(entries, totals, last)
+    else:
+        period_doc(entries, totals, shares)
+
+
+if __name__ == "__main__":
+    main()

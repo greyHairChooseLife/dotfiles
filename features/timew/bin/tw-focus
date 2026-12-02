@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""Focused time report: daily, per project, per workspace, everything.
+
+Reads one `timew export` and totals each interval by its first tag into four
+windows: today, the current week (Monday to Sunday), the current month, and all
+time. Refs are resolved through the aven database, so one report spans every
+workspace and includes finished tasks. The open interval counts up to now and is
+marked `(running)`.
+
+The Daily section lists only tasks with time today. Per project and Per
+workspace roll the same numbers up. Everything lists every task on record.
+Titles are cut at 100 characters and time cells are right-aligned.
+
+Intervals tagged `legacy` (fabricated history, see tw-legacy-import) count only
+in the Total column, so the recency columns stay real.
+
+Usage: tw-focus [--db PATH]
+"""
+
+import datetime as dt
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+import unicodedata
+from collections import defaultdict
+
+DB_DEFAULT = os.path.expanduser("~/.local/state/aven/db.sqlite")
+UNTAGGED = "(no tag)"
+COLUMNS = ("Today", "Week", "Month", "Total")
+# Per project and per workspace add a day estimate at this rate, remainder dropped.
+SECONDS_PER_DAY = 12 * 3600
+TITLE_LIMIT = 100
+USAGE = "usage: tw-focus [--db PATH]"
+
+
+def run(cmd):
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True)
+    except FileNotFoundError:
+        sys.exit(f"{cmd[0]}: command not found")
+    if res.returncode != 0:
+        sys.exit(f"{cmd[0]}: {res.stderr.strip() or res.stdout.strip() or 'failed'}")
+    return res.stdout
+
+
+def parse_local(s):
+    return (
+        dt.datetime.fromisoformat(s.replace("Z", "+00:00"))
+        .astimezone()
+        .replace(tzinfo=None)
+    )
+
+
+def fmt(sec):
+    sec = int(round(sec))
+    if sec <= 0:
+        return ""
+    h, rem = divmod(sec, 3600)
+    m, s = divmod(rem, 60)
+    if h > 0:
+        return f"{h}h {m:02d}m"
+    if m > 0:
+        return f"{m}m"
+    return f"{s}s"
+
+
+def days(seconds):
+    return str(int(seconds // SECONDS_PER_DAY))
+
+
+def shorten(text):
+    return text if len(text) <= TITLE_LIMIT else text[: TITLE_LIMIT - 1] + "…"
+
+
+def load_tasks(db):
+    """Map every aven ref, in every workspace, to its title, project, workspace."""
+    if not os.path.exists(db):
+        return {}
+    conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    rows = conn.execute(
+        """
+        select p.prefix || '-' || substr(t.id, 1, 4) as ref,
+               t.title, p.name, w.name
+        from tasks t
+        join projects p on p.id = t.project_id
+        join workspaces w on w.id = p.workspace_id
+        """
+    ).fetchall()
+    conn.close()
+    return {
+        ref: {"title": title, "project": project, "workspace": workspace}
+        for ref, title, project, workspace in rows
+    }
+
+
+def width(text):
+    """Terminal columns for text: full-width characters count as two."""
+    return sum(2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1 for ch in text)
+
+
+def render(headers, rows, right_from):
+    widths = [max(width(r[i]) for r in [headers, *rows]) for i in range(len(headers))]
+
+    def cell(text, index):
+        pad = " " * (widths[index] - width(text))
+        return pad + text if index >= right_from else text + pad
+
+    print("| " + " | ".join(cell(h, i) for i, h in enumerate(headers)) + " |")
+    seps = [
+        "-" * (w + 1) + ":" if i >= right_from else "-" * (w + 2)
+        for i, w in enumerate(widths)
+    ]
+    print("|" + "|".join(seps) + "|")
+    for row in rows:
+        print("| " + " | ".join(cell(c, i) for i, c in enumerate(row)) + " |")
+
+
+def overlap(start, end, low, high):
+    if low is None:
+        return (end - start).total_seconds()
+    return max(0.0, (min(end, high) - max(start, low)).total_seconds())
+
+
+def windows():
+    today = dt.date.today()
+    day_start = dt.datetime.combine(today, dt.time())
+    week_start = day_start - dt.timedelta(days=today.weekday())
+    month_start = dt.datetime.combine(today.replace(day=1), dt.time())
+    month_end = dt.datetime.combine(
+        (today.replace(day=28) + dt.timedelta(days=4)).replace(day=1), dt.time()
+    )
+    return today, {
+        "Today": (day_start, day_start + dt.timedelta(days=1)),
+        "Week": (week_start, week_start + dt.timedelta(days=7)),
+        "Month": (month_start, month_end),
+        "Total": (None, None),
+    }
+
+
+def collect(db):
+    today, spans = windows()
+    intervals = json.loads(run(["timew", "export"]))
+    now = dt.datetime.now()
+    sums = defaultdict(lambda: defaultdict(float))
+    running = set()
+    for iv in intervals:
+        if "start" not in iv:
+            continue
+        tags = iv.get("tags", [])
+        tag = tags[0] if tags else UNTAGGED
+        start = parse_local(iv["start"])
+        end = parse_local(iv["end"]) if iv.get("end") else now
+        if end <= start:
+            continue
+        if "legacy" not in tags:
+            for name in ("Today", "Week", "Month"):
+                sums[tag][name] += overlap(start, end, *spans[name])
+            if not iv.get("end"):
+                running.add(tag)
+        sums[tag]["Total"] += overlap(start, end, None, None)
+
+    entries = []
+    tasks = load_tasks(db)
+    for tag, values in sums.items():
+        info = tasks.get(tag) or {}
+        title = info.get("title") or tag
+        entries.append(
+            {
+                "workspace": info.get("workspace", ""),
+                "project": info.get("project") or "(no project)",
+                "title": shorten(title + (" (running)" if tag in running else "")),
+                "values": values,
+            }
+        )
+    return today, entries
+
+
+def group(entries, key):
+    """Sum entries by key fields, keeping the same four windows."""
+    totals = defaultdict(lambda: defaultdict(float))
+    for entry in entries:
+        bucket = totals[tuple(entry[field] for field in key)]
+        for column in COLUMNS:
+            bucket[column] += entry["values"][column]
+    return sorted(
+        ((parts, values) for parts, values in totals.items()),
+        key=lambda item: (item[0][0] == "", item[0][0], -item[1]["Total"]),
+    )
+
+
+def main():
+    db = DB_DEFAULT
+    args = sys.argv[1:]
+    if args:
+        if len(args) == 2 and args[0] == "--db":
+            db = args[1]
+        else:
+            sys.exit(USAGE)
+
+    today, entries = collect(db)
+    print(f"# Focused — {today:%Y-%m-%d}\n")
+    if not entries:
+        print("No time tracked.")
+        return
+
+    print("## Per project\n")
+    rows = [
+        (workspace, project, *[fmt(values[c]) for c in COLUMNS], days(values["Total"]))
+        for (workspace, project), values in group(entries, ("workspace", "project"))
+    ]
+    render(("Workspace", "Project", *COLUMNS, "Days"), rows, right_from=2)
+    print()
+
+    print("## Per workspace\n")
+    rows = [
+        (workspace, *[fmt(values[c]) for c in COLUMNS], days(values["Total"]))
+        for (workspace,), values in group(entries, ("workspace",))
+    ]
+    render(("Workspace", *COLUMNS, "Days"), rows, right_from=1)
+    print()
+
+    print("## Everything\n")
+    ordered = sorted(
+        entries,
+        key=lambda e: (e["workspace"] == "", e["workspace"], e["project"], -e["values"]["Total"], e["title"]),
+    )
+    rows = [
+        (e["workspace"], e["project"], e["title"], *[fmt(e["values"][c]) for c in COLUMNS])
+        for e in ordered
+    ]
+    render(("Workspace", "Project", "Title", *COLUMNS), rows, right_from=3)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Interactive front end for tw-fix, for the aven TUI (`z F`).
+#
+# Reads the focused task from the context file aven passes to terminal commands
+# (AVEN_COMMAND_CONTEXT), shows that task's newest intervals, asks how many
+# minutes to remove or add, then hands over to tw-fix for the plan and the
+# confirmation. The TUI stays suspended until Enter so the result is readable.
+set -euo pipefail
+
+bin=$(dirname "$(readlink -f "$0")")
+context=${AVEN_COMMAND_CONTEXT:-}
+
+ref=""
+if [ -n "$context" ] && [ -f "$context" ]; then
+    ref=$(jq -r '.selection.primary.ref // empty' "$context" 2>/dev/null || true)
+fi
+if [ -z "$ref" ] && [ $# -gt 0 ]; then
+    ref=$1
+fi
+
+pause() { read -r -p "Enter to return to aven" _ || true; }
+
+if [ -z "$ref" ]; then
+    echo "tw-fix: no focused task"
+    pause
+    exit 0
+fi
+
+title=$("$bin/tw-title" "$ref")
+mine=$(timew export | jq -c --arg ref "$ref" '
+    [ .[] | select((.tags // []) | index($ref) != null)
+          | select((.tags // []) | index("legacy") == null) ]
+')
+if [ "$(jq 'length' <<<"$mine")" = "0" ]; then
+    echo "no recorded time for $ref"
+    echo "$title"
+    pause
+    exit 0
+fi
+
+now=$(date +%s)
+echo "$title"
+echo "newest first"
+while IFS=$'\t' read -r start end; do
+    start_epoch=$(date -d "$(printf '%s-%s-%sT%s:%s:%sZ' \
+        "${start:0:4}" "${start:4:2}" "${start:6:2}" \
+        "${start:9:2}" "${start:11:2}" "${start:13:2}")" +%s)
+    if [ "$end" = "null" ]; then
+        end_epoch=$now
+        state=" (running)"
+    else
+        end_epoch=$(date -d "$(printf '%s-%s-%sT%s:%s:%sZ' \
+            "${end:0:4}" "${end:4:2}" "${end:6:2}" \
+            "${end:9:2}" "${end:11:2}" "${end:13:2}")" +%s)
+        state=""
+    fi
+    s=$((end_epoch - start_epoch))
+    h=$((s / 3600))
+    m=$((s % 3600 / 60))
+    if [ "$h" -gt 0 ]; then len="${h}h $(printf '%02d' "$m")m"; else len="${m}m"; fi
+    printf '  %s -> %s  %-8s%s\n' \
+        "$(date -d "@$start_epoch" +%H:%M)" "$(date -d "@$end_epoch" +%H:%M)" "$len" "$state"
+done < <(jq -r 'reverse[:3][] | "\(.start)\t\(.end // "null")"' <<<"$mine")
+echo
+
+if ! read -r -p "minutes to remove (-80) or add (+15): " answer; then
+    exit 0
+fi
+if [ -z "$answer" ]; then
+    echo "cancelled"
+    pause
+    exit 0
+fi
+
+"$bin/tw-fix" "$ref" "$answer" || true
+pause

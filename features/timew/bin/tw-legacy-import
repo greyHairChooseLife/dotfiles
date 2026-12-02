@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+"""Import migrated Taskwarrior time into Timewarrior as fabricated intervals.
+
+Every aven task with a `time_spent` metadata value gets its total spread evenly
+over the days from its created date to its `ended_at` date (yesterday when the
+task is still open). A day takes at most 8 hours; if the total does not fit, the
+window extends backwards. Intervals are packed back to back from local midnight
+and tagged [<aven-ref>, legacy]. When a packed day would pass 24 hours, its
+slices scale down and the shortfall is reported.
+
+Usage: tw-legacy-import [--db PATH] [--import]
+
+Without --import nothing is written; the script prints what it would do.
+"""
+
+import datetime as dt
+import json
+import math
+import os
+import sqlite3
+import subprocess
+import sys
+import tempfile
+
+DB_DEFAULT = os.path.expanduser("~/.local/state/aven/db.sqlite")
+DAY_CAP = 8 * 3600
+PACK_CAP = 24 * 3600
+LEGACY = "legacy"
+
+
+def parse_hms(s):
+    h, m, sec = map(int, s.split(":"))
+    return h * 3600 + m * 60 + sec
+
+
+def local_date(stamp):
+    return dt.datetime.fromisoformat(stamp.replace("Z", "+00:00")).astimezone().date()
+
+
+def utc_stamp(when):
+    return when.astimezone(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def load_rows(db):
+    conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    rows = conn.execute(
+        """
+        select t.id, p.prefix || '-' || substr(t.id, 1, 4) as ref,
+               t.created_at, m.value, e.value
+        from task_metadata m
+        join metadata_fields f on f.id = m.field_id and f.key = 'time_spent'
+        join tasks t on t.id = m.task_id
+        join projects p on p.id = t.project_id
+        left join metadata_fields fe
+               on fe.workspace_id = m.workspace_id and fe.key = 'ended_at'
+        left join task_metadata e
+               on e.workspace_id = m.workspace_id and e.task_id = m.task_id
+              and e.field_id = fe.id
+        """,
+    ).fetchall()
+    conn.close()
+    return rows
+
+
+def build(rows):
+    yesterday = dt.date.today() - dt.timedelta(days=1)
+    buckets = {}
+    extended = []
+    for _task_id, ref, created_at, spent, ended_at in rows:
+        total = parse_hms(spent)
+        if total <= 0:
+            continue
+        end = local_date(ended_at) if ended_at else yesterday
+        end = min(end, yesterday)
+        span = max(1, (end - local_date(created_at)).days + 1)
+        days = max(span, math.ceil(total / DAY_CAP))
+        if days > span:
+            extended.append((ref, total, span, days))
+        start = end - dt.timedelta(days=days - 1)
+        slice_seconds = total / days
+        for offset in range(days):
+            buckets.setdefault(start + dt.timedelta(days=offset), []).append(
+                (ref, slice_seconds)
+            )
+    return buckets, extended
+
+
+def redistribute(buckets):
+    """Move per-day excess into earlier days so no packed day passes 24 hours."""
+    moved = 0.0
+    for _ in range(64):
+        totals = {day: sum(sec for _, sec in v) for day, v in buckets.items()}
+        over = [
+            (day, total - PACK_CAP) for day, total in totals.items() if total > PACK_CAP
+        ]
+        if not over:
+            break
+        for day, excess in sorted(over):
+            previous = day - dt.timedelta(days=1)
+            share = excess / totals[day]
+            kept = []
+            for ref, sec in buckets[day]:
+                moved_sec = sec * share
+                buckets.setdefault(previous, []).append((ref, moved_sec))
+                kept.append((ref, sec - moved_sec))
+            buckets[day] = kept
+            moved += excess
+    unresolved = sum(
+        max(0.0, sum(sec for _, sec in v) - PACK_CAP) for v in buckets.values()
+    )
+    return moved, unresolved
+
+
+def pack(buckets):
+    intervals = []
+    for day in sorted(buckets):
+        cursor = dt.datetime.combine(day, dt.time())
+        for ref, sec in sorted(buckets[day]):
+            whole = int(round(sec))
+            if whole < 1:
+                continue
+            end = cursor + dt.timedelta(seconds=whole)
+            intervals.append(
+                {"start": utc_stamp(cursor), "end": utc_stamp(end), "tags": [ref, LEGACY]}
+            )
+            cursor = end
+    return intervals
+
+
+def legacy_count():
+    try:
+        out = subprocess.check_output(["timew", "export", ":tag", LEGACY], text=True)
+        return len(json.loads(out))
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        return 0
+
+
+def main():
+    db = DB_DEFAULT
+    do_import = False
+    args = sys.argv[1:]
+    i = 0
+    while i < len(args):
+        if args[i] == "--db" and i + 1 < len(args):
+            db = args[i + 1]
+            i += 2
+        elif args[i] == "--import":
+            do_import = True
+            i += 1
+        else:
+            sys.exit(f"usage: {os.path.basename(sys.argv[0])} [--db PATH] [--import]")
+
+    if not os.path.exists(db):
+        sys.exit(f"database not found: {db}")
+
+    rows = load_rows(db)
+    buckets, extended = build(rows)
+    moved, unresolved = redistribute(buckets)
+    intervals = pack(buckets)
+
+    total = sum(parse_hms(r[3]) for r in rows)
+    print(f"tasks      {len(rows)}")
+    print(f"total      {total / 3600:.1f} h")
+    print(f"days       {len(buckets)}")
+    print(f"intervals  {len(intervals)}")
+    if extended:
+        print(f"extended   {len(extended)} task(s) needed more days than their span:")
+        for ref, sec, span, days in sorted(extended, key=lambda r: -r[1]):
+            print(f"  {ref}  {sec / 3600:.0f} h over {span} day(s) -> {days} days")
+    if moved:
+        print(f"moved      {moved / 3600:.2f} h into earlier days that had room")
+    if unresolved:
+        print(f"UNRESOLVED {unresolved / 3600:.2f} h still above 24 h in one day")
+    if intervals:
+        print(f"range      {intervals[0]['start']} .. {intervals[-1]['end']}")
+
+    if not do_import:
+        print("\ndry run; pass --import to write these intervals")
+        return
+
+    existing = legacy_count()
+    if existing:
+        sys.exit(f"{existing} legacy intervals already exist; run `timew delete :tag legacy` first")
+
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as handle:
+        json.dump(intervals, handle)
+        path = handle.name
+    try:
+        subprocess.run(["timew", "import", path], check=True)
+    finally:
+        os.unlink(path)
+
+    print(f"imported   {legacy_count()} intervals tagged {LEGACY}")
+
+
+if __name__ == "__main__":
+    main()

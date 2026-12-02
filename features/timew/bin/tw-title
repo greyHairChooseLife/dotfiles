@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Print the aven title for a task ref, falling back to the ref itself.
+#
+# Reads the aven database directly so it works for any workspace and for tasks
+# that are already finished.
+set -euo pipefail
+
+ref=${1:-}
+if [ -z "$ref" ]; then
+    echo "usage: tw-title <aven-ref>" >&2
+    exit 2
+fi
+
+db="${AVEN_DB:-${XDG_STATE_HOME:-$HOME/.local/state}/aven/db.sqlite}"
+suffix=${ref##*-}
+title=""
+
+if [ -f "$db" ] && command -v sqlite3 >/dev/null 2>&1 && [[ $suffix =~ ^[A-Z0-9]{4}$ ]]; then
+    title=$(sqlite3 -readonly "$db" \
+        "select title from tasks where id like '$suffix%' limit 1;" 2>/dev/null || true)
+fi
+
+printf '%s\n' "${title:-$ref}"

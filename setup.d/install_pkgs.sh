@@ -72,6 +72,7 @@ PACMAN_PKGS=(
     sox
     stow
     sudo
+    timew
     tmux
     trash-cli
     tree

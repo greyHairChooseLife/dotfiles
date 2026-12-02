@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Stop the running focus interval. Says so when nothing is running.
+set -euo pipefail
+
+bin=$(dirname "$(readlink -f "$0")")
+
+if ! command -v timew >/dev/null 2>&1; then
+    echo "tw-stop: timew not found" >&2
+    exit 1
+fi
+
+if [ "$(timew get dom.active 2>/dev/null || echo 0)" != "1" ]; then
+    echo "tw-stop: no interval running"
+    exit 0
+fi
+
+ref=$(timew get dom.active.tags.1 2>/dev/null || true)
+start=$(timew get dom.active.start 2>/dev/null || true)
+
+timew stop
+
+command -v notify-send >/dev/null 2>&1 || exit 0
+
+body=$("$bin/tw-title" "$ref")
+if [ -n "$start" ]; then
+    elapsed=$(( $(date +%s) - $(date -d "$start" +%s) ))
+    h=$((elapsed / 3600))
+    m=$((elapsed % 3600 / 60))
+    if [ "$h" -gt 0 ]; then
+        body="$body — ${h}h $(printf '%02d' "$m")m"
+    else
+        body="$body — ${m}m"
+    fi
+fi
+
+notify-send -a timew "Focus stopped" "$body" >/dev/null 2>&1 || true
