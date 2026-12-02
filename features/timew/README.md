@@ -14,7 +14,7 @@ Make Time System(MTS)의 저녁 10분 돌아보기는 오늘의 한 줄 평, 만
 | --- | --- | --- |
 | `tw-start` | `z s` | 선택한 태스크의 집중 시간을 시작한다. 같은 태스크가 이미 돌고 있으면 멈춘다(토글) |
 | `tw-stop` | `z S` | 돌고 있는 구간을 멈춘다. 돌고 있는 게 없으면 아무것도 하지 않는다 |
-| `tw-report` | `z R` | 전체 리포트(프로젝트 · 워크스페이스 · 태스크)를 markdown 버퍼로 연다 |
+| `tw-report-open` | `z R` | 전체 리포트를 markdown 버퍼로 연다 (`tw-report` + 새 창) |
 | `tw-open` | `z n` | 돌고 있는 태스크를 연다. 없으면 후보 화면을 연다 |
 | `tw-open --grid` | `z r` | 후보 화면(active · todo · period)을 항상 연다 |
 | `tw-fix` | | 선택한 태스크의 기록 시간을 최신 구간부터 되돌린다 (ref·id 둘 다 받는다) |
@@ -37,9 +37,9 @@ timew stop
 ```
 
 `legacy`는 마이그레이션 데이터 표식이다. 옛 ref 태그가 남아 있어도 읽을 때 id 앞부분과 맞춰 찾으므로
-(`tw-retag-ids` 이전 기록, 손으로 넣은 ref) 그대로 해석된다.
+(retag 이전 기록, 손으로 넣은 ref) 그대로 해석된다.
 
-## tw-focus
+## tw-report
 
 `timew export`를 한 번 읽고, 구간을 첫 태그별로 네 창에 나눠 합산한다. 한 문서에 세 구획이 들어간다.
 
@@ -49,7 +49,7 @@ timew stop
 | `Per workspace` | 워크스페이스별 합계 |
 | `Everything` | 기록이 있는 모든 태스크 |
 
-열은 Today · Week · Month(주는 월~일) · Total이다. 제목은 100자에서 자르고 `…`를 붙인다. 시간 열은
+열은 Today · Week · Month(주는 월~일) · Total이다. 제목은 80칸에서 자르고 `…`를 붙인다. 시간 열은
 오른쪽 정렬이다. 값이 0인 칸은 비워 둔다. `Per project`와 `Per workspace`에는 `Days` 열이 하나 더
 붙는다. Total을 12시간으로 나눈 몫이고 나머지는 버린다(하루 12시간 일했다고 가정한 환산).
 
@@ -57,7 +57,7 @@ ref는 aven DB에서 조회하므로 워크스페이스 전체가 한 문서에 
 진행 중인 구간은 `(running)`으로 표시한다.
 
 ```sh
-tw-focus
+tw-report
 ```
 
 ```text
@@ -187,8 +187,8 @@ tw-candidates period   # 이번 주와 이번 달에 기록이 있는 모든 태
 | Title | active 30칸, todo 44칸, period 22칸 |
 | `legacy` | 기간 합계에서 빠진다. Total에만 들어간다 |
 
-열 너비는 글자 수가 아니라 터미널 칸으로 센다. 한글·한자 글리프는 두 칸을 차지하므로, `len()`으로
-맞추면 표가 구분선보다 넓어진다. `tw-focus`도 같은 방식이다.
+열 너비와 제목 자르기는 글자 수가 아니라 터미널 칸으로 센다. 한글·한자 글리프는 두 칸을 차지하므로,
+`len()`으로 맞추면 표가 구분선보다 넓어진다. 리포트(80칸)와 후보 화면(30·44·22칸)이 같은 규칙을 쓴다.
 
 ## tw-fix-prompt
 
@@ -244,9 +244,11 @@ twn               # the task being tracked right now
 -   `tw-start` · `tw-stop`은 dunst로 시작과 정지 알림을 보낸다. 정지 알림에는 걸린 시간이 붙는다.
 -   덮개를 닫으면 `features/lid`의 hook이 `timew stop`을 부른다. 덮개 닫힌 시간은 집중 시간이 아니다.
 
-## tw-report
+## tw-report-open
 
-`tw-focus` 결과를 `~/.cache/aven/focus/<날짜>.md`에 쓰고 Neovim 읽기 전용(`nvim -R`)으로 연다. tmux 안이면 가로 split pane, 밖이면 Ghostty 새 창을 쓴다. 둘 다 아니면 파일 경로만 출력한다.
+`z R`. `tw-report` 결과를 `~/.cache/aven/focus/<날짜>.md`에 쓰고 Neovim 읽기 전용(`nvim -R`)으로
+연다. 리포트가 넓어서 후보 화면과 같은 방식으로 tmux 새 창을 쓰고, 밖이면 Ghostty 새 창, 둘 다 아니면
+파일 경로만 출력한다.
 
 ## tw-legacy-import
 
@@ -274,19 +276,6 @@ Today · Week · Month 열은 이 태그를 빼고 세므로 최근 뷰에는 �
 timew summary :tag legacy:week    # legacy 구간 확인
 timew delete :tag legacy          # 전부 제거
 ```
-
-## tw-retag-ids
-
-ledger의 태그를 display ref에서 task id로 한 번에 바꾸는 일회성 스크립트다. ref로 적힌 옛 구간과 id로
-적힌 새 구간이 섞이지 않게 한다.
-
-```sh
-tw-retag-ids            # 미리보기
-tw-retag-ids --yes      # 실제 변경 (데이터 디렉터리를 먼저 복사한다)
-```
-
-태스크로 해석되지 않는 태그(`email` 같은 자유 태그)는 건드리지 않고, `legacy` 표식도 유지한다. 실행
-전에 `~/.local/share/timewarrior.bak-<stamp>`로 데이터를 복사한다.
 
 ## 백업
 
@@ -330,15 +319,14 @@ aven-backup restore ~/.local/share/aven-backups/daily/timew-<stamp>.tar.gz
 | --- | --- |
 | `bin/tw-start` | 토글 시작, 태스크 상태 `active` |
 | `bin/tw-stop` | 진행 중인 구간 정지 |
-| `bin/tw-focus` | 오늘 · 주 · 달 · 전체 집중 시간 표 |
+| `bin/tw-report` | 전체 리포트 (프로젝트 · 워크스페이스 · 태스크) |
 | `bin/tw-fix` | 선택 태스크의 기록 시간 조정 |
 | `bin/tw-open` | 돌고 있는 태스크 또는 후보 화면 |
 | `bin/tw-candidates` | 후보 문서 (active · todo · period) |
 | `bin/tw-fix-prompt` | 조정값을 묻는 tw-fix 앞단 |
 | `bin/tw-title` | ref → 제목 조회 (알림에서 사용) |
-| `bin/tw-report` | 표를 markdown 버퍼로 열기 |
+| `bin/tw-report-open` | 리포트를 새 창의 markdown 버퍼로 열기 |
 | `bin/tw-legacy-import` | 이관된 누적 시간을 구간으로 지어내기 |
-| `bin/tw-retag-ids` | 옛 ref 태그를 task id로 바꾸기 |
 | `install.sh`, `uninstall.sh` | 설치와 제거 |
 
 키 바인딩은 `dot-config/aven/config.yaml`의 `tui.commands`에 있다.

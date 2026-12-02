@@ -51,6 +51,6 @@ Then, in the aven TUI:
 From a shell:
 
     twn                 open the running task in aven
-    tw-focus            today, this week, this month, all time
+    tw-report           today, this week, this month, all time
     tw-candidates todo  the todo list
 EOF

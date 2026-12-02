@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Render the global report and open it as a read-only Markdown buffer.
+#
+# One table covers today, this week, this month, and all time.
+#
+# The report is wide, so it opens in a whole tmux window (like the candidate
+# grid), not in a split pane. From the Aven TUI the command receives its context
+# JSON on stdin; outside tmux it opens a Ghostty window, or prints the path.
+set -euo pipefail
+
+focus_args=()
+if [ ! -t 0 ]; then
+    context=$(mktemp)
+    trap 'rm -f "$context"' EXIT
+    cat > "$context"
+
+    db=$(jq -r '.invocation.db_path // empty' "$context")
+    if [ -n "$db" ]; then
+        focus_args+=(--db "$db")
+    fi
+fi
+
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/aven/focus"
+mkdir -p "$cache"
+report="$cache/$(date +%F).md"
+
+tw-report "${focus_args[@]}" > "$report"
+
+if [ -n "${TMUX:-}" ] && command -v tmux >/dev/null 2>&1; then
+    tmux new-window -n "report: global tasks" -c "$PWD" "nvim -R $(printf '%q' "$report")"
+elif command -v ghostty >/dev/null 2>&1; then
+    ghostty -e nvim -R "$report" >/dev/null 2>&1 &
+else
+    echo "$report"
+fi
