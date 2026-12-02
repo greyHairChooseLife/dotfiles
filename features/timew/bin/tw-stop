@@ -17,6 +17,21 @@ fi
 ref=$(timew get dom.active.tags.1 2>/dev/null || true)
 start=$(timew get dom.active.start 2>/dev/null || true)
 
+# A toggle pressed twice inside the same second leaves a zero length interval,
+# and timew refuses to stop one ("the end of a date range must be after the
+# start"). Discarding it is what the second press meant anyway.
+elapsed=1
+if [ -n "$start" ]; then
+    elapsed=$(( $(date +%s) - $(date -d "$start" +%s) ))
+fi
+
+if [ "$elapsed" -le 0 ]; then
+    timew cancel
+    command -v notify-send >/dev/null 2>&1 || exit 0
+    notify-send -a timew "Focus cancelled" "$("$bin/tw-title" "$ref")" >/dev/null 2>&1 || true
+    exit 0
+fi
+
 timew stop
 
 command -v notify-send >/dev/null 2>&1 || exit 0

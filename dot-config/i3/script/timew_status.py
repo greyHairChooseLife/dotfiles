@@ -19,7 +19,7 @@ import sys
 import time
 
 DB = os.path.expanduser("~/.local/state/aven/db.sqlite")
-IDLE = {"name": "focus", "full_text": "idle", "color": "#777777"}
+IDLE = {"name": "focus", "full_text": "No running task ", "color": "#777777"}
 TITLE_LIMIT = 40
 
 _titles = {}
