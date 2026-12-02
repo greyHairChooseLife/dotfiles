@@ -88,9 +88,8 @@ alias mr='mise run'
 alias wifi='wifitui'
 alias volume='pulsemixer'
 
-# aven (legacy tw alias points to aven)
+# aven: `av` is the short alias, `tw <ref>` opens a task (dot-config/zsh.sub/timew.sh)
 alias av='aven'
-alias tw='aven'
 
 # custom scripts are installed from ~/Systems/dotfiles/features/<name>/bin
 alias cw='create_action_worktree_tmux_window'
