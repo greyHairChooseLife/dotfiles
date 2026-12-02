@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
 # Open what deserves attention right now, in a sibling pane or a new window.
 #
-#   tw-open            interval running -> aven on that task
-#                      nothing running  -> the candidate grid
+#   tw-open [target]   target given      -> aven on that task
+#                      interval running  -> aven on the running task
+#                      nothing running   -> the candidate grid
 #   tw-open --grid     always the candidate grid
 #   tw-open --refresh  rebuild the period report even if it was edited
+#
+# A target is a display ref (MISC-EJBH), a ref suffix (EJBH) or a full task id.
+# It is resolved through the aven database by id prefix, so a renamed project
+# prefix does not matter, and aven is opened with the id, which never changes.
 #
 # The period report is the one buffer meant for scribbling. It is regenerated
 # until you edit it: once its content no longer matches the recorded checksum,
@@ -24,13 +29,49 @@ fi
 
 grid=0
 refresh=0
+target=""
 for arg in "$@"; do
     case "$arg" in
     --grid) grid=1 ;;
     --refresh) refresh=1 ;;
-    *) echo "usage: tw-open [--grid] [--refresh]" >&2; exit 2 ;;
+    -*) echo "usage: tw-open [<ref|suffix|id>] [--grid] [--refresh]" >&2; exit 2 ;;
+    *)
+        if [ -n "$target" ]; then
+            echo "tw-open: one target at a time" >&2
+            exit 2
+        fi
+        target=$arg
+        ;;
     esac
 done
+
+db="${AVEN_DB:-${XDG_STATE_HOME:-$HOME/.local/state}/aven/db.sqlite}"
+
+# resolve_target <ref|suffix|id> -> "workspace<TAB>id". Fails unless exactly one
+# task matches.
+resolve_target() {
+    local input=${1^^} suffix count rows
+    [ -f "$db" ] || return 1
+    count=$(sqlite3 -readonly "$db" \
+        "select count(*) from tasks where id = '$input';" 2>/dev/null || echo 0)
+    if [ "$count" = "1" ]; then
+        sqlite3 -readonly "$db" \
+            "select w.key || char(9) || t.id from tasks t
+               join projects p on p.id = t.project_id
+               join workspaces w on w.id = p.workspace_id
+              where t.id = '$input';"
+        return
+    fi
+    suffix=${input##*-}
+    [[ $suffix =~ ^[A-Z0-9]{4,16}$ ]] || return 1
+    rows=$(sqlite3 -readonly "$db" \
+        "select w.key || char(9) || t.id from tasks t
+           join projects p on p.id = t.project_id
+           join workspaces w on w.id = p.workspace_id
+          where t.id like '$suffix%';" 2>/dev/null || true)
+    [ "$(printf '%s\n' "$rows" | grep -c .)" = "1" ] || return 1
+    printf '%s\n' "$rows"
+}
 
 # open_split <command...>: sibling pane, new window, or a message.
 open_split() {
@@ -57,21 +98,31 @@ open_wide() {
     fi
 }
 
-ref=""
-if [ "$grid" = "0" ]; then
-    ref=$(timew get dom.active.tags.1 2>/dev/null || true)
+# open_task <workspace> <id>
+open_task() {
+    local aven
+    aven=$(command -v aven || echo "$HOME/.local/bin/aven")
+    open_split "$aven" --workspace "$1" tui "$2"
+}
+
+if [ -n "$target" ]; then
+    if ! resolved=$(resolve_target "$target"); then
+        echo "tw-open: no single task matches '$target'" >&2
+        exit 1
+    fi
+    IFS=$'\t' read -r workspace task_id <<<"$resolved"
+    open_task "$workspace" "$task_id"
+    exit $?
 fi
 
-if [ -n "$ref" ]; then
-    aven=$(command -v aven || echo "$HOME/.local/bin/aven")
-    cmd=("$aven")
-    workspace=$("$bin/tw-workspace" "$ref" || true)
-    if [ -n "$workspace" ]; then
-        cmd+=(--workspace "$workspace")
+if [ "$grid" = "0" ]; then
+    tag=$(timew get dom.active.tags.1 2>/dev/null || true)
+    if [ -n "$tag" ] && resolved=$(resolve_target "$tag"); then
+        IFS=$'\t' read -r workspace task_id <<<"$resolved"
+        open_task "$workspace" "$task_id"
+        exit $?
     fi
-    cmd+=(tui "$ref")
-    open_split "${cmd[@]}"
-    exit $?
+    [ -n "$tag" ] && echo "tw-open: '$tag' matches no task, showing the grid" >&2
 fi
 
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/aven/focus"

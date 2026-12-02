@@ -1,19 +1,12 @@
 # Timewarrior helpers.
 
-# Open the task being tracked right now, or the todo/active list when nothing is
-# running. aven resolves refs per workspace, so the owning workspace key is
-# passed explicitly. The idle case is tw-open's fallback, shared with `z r`.
-twn() {
-    local ref ws
-    ref=$(timew get dom.active.tags.1 2>/dev/null)
-    if [ -z "$ref" ]; then
-        tw-open
-        return
-    fi
-    ws=$(tw-workspace "$ref" 2>/dev/null)
-    if [ -n "$ws" ]; then
-        aven --workspace "$ws" tui "$ref"
-    else
-        aven tui "$ref"
-    fi
-}
+# Open the task being tracked right now, or the candidate screen when nothing is
+# running. Same as the `z n` keybinding.
+twn() { tw-open }
+
+# Open a task by display ref, ref suffix, or full id.
+#   tw MISC-EJBH
+#   tw EJBH
+#   tw EJBH3DANWF9X9KRZ
+# A suffix survives a project prefix rename, and the full id never changes.
+tw() { tw-open "$@"; }

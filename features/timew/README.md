@@ -118,6 +118,7 @@ apply? [y/N]
 | --- | --- | --- |
 | `tw-open` | `z n` | 돌고 있는 태스크를 aven으로. 없으면 후보 화면 |
 | `tw-open --grid` | `z r` | 돌고 있는 구간과 상관없이 항상 후보 화면 |
+| `tw-open <ref>` | | 지정한 태스크를 바로. ref · suffix · task id 모두 된다 |
 
 태스크를 열 때는 `z d`와 같은 방식이라 tmux 안이면 가로 split pane, 밖이면 Ghostty 새 창이다.
 워크스페이스를 바꾸지 않고 그 태스크를 보거나 조작할 수 있다.
@@ -202,14 +203,20 @@ remove 10m from 윤우 생일 (12월 3일) — 차표 끊고 보영씨한테 전
 apply? [y/N] y
 ```
 
-## twn
+## tw / twn
 
 ```sh
-twn   # aven --workspace <그 태스크의 워크스페이스> tui <ref>
+tw EJBH           # ref suffix
+tw MISC-EJBH      # display ref
+tw EJBH3DANWF9X9KRZ   # full task id
+twn               # the task being tracked right now
 ```
 
-돌고 있는 태스크를 aven으로 바로 연다. 다른 워크스페이스의 태스크여도 열린다. 돌고 있는 게 없으면
-`tw-open`과 같은 후보 목록을 연다. `dot-config/zsh.sub/timew.sh`에 있다.
+`tw`는 지정한 태스크를 aven으로 연다(`tw-open <target>`). `twn`은 돌고 있는 태스크를 열고, 없으면 후보
+화면을 연다. 둘 다 `dot-config/zsh.sub/timew.sh`에 있다.
+
+열 때는 ref가 아니라 **task id**를 aven에 넘긴다. ref는 프로젝트 prefix에서 파생되므로 이름이 바뀌면
+문자열이 달라지지만, id는 그대로다. 입력은 id 앞부분과 맞춰 찾으므로 prefix가 바뀐 옛 ref로도 열린다.
 
 ## i3 상태줄
 
@@ -306,7 +313,6 @@ aven-backup restore ~/.local/share/aven-backups/daily/timew-<stamp>.tar.gz
 | `bin/tw-candidates` | 후보 문서 (active · todo · period) |
 | `bin/tw-fix-prompt` | 조정값을 묻는 tw-fix 앞단 |
 | `bin/tw-title` | ref → 제목 조회 (알림에서 사용) |
-| `bin/tw-workspace` | ref → 워크스페이스 키 (tw-open·twn에서 사용) |
 | `bin/tw-report` | 표를 markdown 버퍼로 열기 |
 | `bin/tw-legacy-import` | 이관된 누적 시간을 구간으로 지어내기 |
 | `install.sh`, `uninstall.sh` | 설치와 제거 |
