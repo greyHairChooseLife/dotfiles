@@ -220,6 +220,9 @@ twn               # the task being tracked right now
 에서 aven이 뜬다(`tw-open --inline`). `twn`도 같은 방식으로 돌고 있는 태스크를 연다. 둘 다
 `dot-config/zsh.sub/timew.sh`에 있다.
 
+`tw-start <ref|suffix|id>`는 키바인딩과 같은 일을 셸에서 한다. 태스크를 active로 바꾸고 그 id로 타이머를
+시작하며, 같은 태스크가 돌고 있으면 멈춘다. suspend 보고서의 `resume:` 줄이 이 명령이다.
+
 열 때는 ref가 아니라 **task id**를 aven에 넘긴다. ref는 프로젝트 prefix에서 파생되므로 이름이 바뀌면
 문자열이 달라지지만, id는 그대로다. 입력은 id 앞부분과 맞춰 찾으므로 prefix가 바뀐 옛 ref로도 열린다.
 
@@ -228,11 +231,13 @@ twn               # the task being tracked right now
 `dot-config/i3/script/timew_status.py`가 i3status 출력 맨 앞에 블록 하나를 붙인다.
 
 ```text
-윤우 생일 (12월 3일) — 차표 끊고 보영 0:42:13
+"윤우 생일 (12월 3일) — 차표 끊고 보영씨한테 전달" 3:12:45
 ```
 
-제목 25자와 경과 시간이고, 1초마다 갱신한다. 그래서 `i3status.conf`의 `general { interval = 1 }`이
-필요하다(다른 블록도 같이 1초가 된다). 돌고 있는 구간이 없으면 `idle`을 흐린 색으로 보여 준다.
+제목은 큰따옴표로 감싸고 40자에서 자른다. 숫자는 지금 구간의 길이가 아니라 **오늘 기록한 전체 시간**이다
+(`timew export :day`의 합, 돌고 있는 구간은 지금까지). 1초마다 갱신하므로 `i3status.conf`의
+`general { interval = 1 }`이 필요하다(다른 블록도 같이 1초가 된다). 돌고 있는 구간이 없으면 `idle`을
+흐린 색으로 보여 준다.
 
 ## 알림과 덮개
 

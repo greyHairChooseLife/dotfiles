@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """
-i3bar segment: the running Timewarrior interval, counting up.
+i3bar segment: the running Timewarrior interval and the day so far.
 
-Sits at the left of the bar. Shows the aven title (25 characters) and elapsed
-time, or `idle` when nothing is running. Title lookups are cached per ref, so
-the per-second tick costs one `timew get` call.
+Sits at the left of the bar. While an interval runs it shows the aven title in
+double quotes plus the total time recorded today - not the length of the
+current interval - and `idle` when nothing runs. Title lookups are cached per
+tag, so the per-second tick costs one `timew export` call.
 
 Needs `general { interval = 1 }` in i3status.conf to tick every second.
 """
 
+import calendar
 import json
 import os
 import sqlite3
@@ -18,7 +20,7 @@ import time
 
 DB = os.path.expanduser("~/.local/state/aven/db.sqlite")
 IDLE = {"name": "focus", "full_text": "idle", "color": "#777777"}
-TITLE_LIMIT = 25
+TITLE_LIMIT = 40
 
 _titles = {}
 
@@ -33,11 +35,20 @@ def timew(*args):
     return done.stdout.strip()
 
 
-def title(ref):
-    if ref in _titles:
-        return _titles[ref]
-    name = ref
-    suffix = ref.rsplit("-", 1)[-1]
+def epoch(stamp):
+    """Seconds since the epoch for a timew stamp, local or trailing Z (UTC)."""
+    compact = stamp.replace("-", "").replace(":", "")
+    utc = compact.endswith("Z")
+    core = compact[:-1] if utc else compact
+    parsed = time.strptime(core, "%Y%m%dT%H%M%S")
+    return calendar.timegm(parsed) if utc else time.mktime(parsed)
+
+
+def title(tag):
+    if tag in _titles:
+        return _titles[tag]
+    name = tag
+    suffix = tag.rsplit("-", 1)[-1]
     if 4 <= len(suffix) <= 16 and suffix.isalnum() and os.path.exists(DB):
         try:
             conn = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
@@ -49,31 +60,38 @@ def title(ref):
                 name = row[0]
         except sqlite3.Error:
             pass
-    _titles[ref] = name
+    _titles[tag] = name
     return name
 
 
-def elapsed_since(stamp):
+def day_state():
+    """Total seconds recorded today and the tag of the open interval, if any."""
     try:
-        return max(0, int(time.time() - time.mktime(time.strptime(stamp, "%Y-%m-%dT%H:%M:%S"))))
+        intervals = json.loads(timew("export", ":day") or "[]")
     except ValueError:
-        return 0
+        intervals = []
+    now = time.time()
+    total = 0.0
+    running = None
+    for iv in intervals:
+        start = epoch(iv["start"])
+        end = epoch(iv["end"]) if iv.get("end") else now
+        if end > start:
+            total += end - start
+        if not iv.get("end") and iv.get("tags"):
+            running = iv["tags"][0]
+    return total, running
 
 
 def segment():
-    if timew("get", "dom.active") != "1":
+    total, running = day_state()
+    if running is None:
         return dict(IDLE)
-    ref = timew("get", "dom.active.tags.1")
-    start = timew("get", "dom.active.start")
-    if not ref or not start:
-        return dict(IDLE)
-    elapsed = elapsed_since(start)
-    hours, rest = divmod(elapsed, 3600)
+    hours, rest = divmod(int(total), 3600)
     minutes, seconds = divmod(rest, 60)
-    name = title(ref)[:TITLE_LIMIT]
     return {
         "name": "focus",
-        "full_text": f"{name} {hours}:{minutes:02d}:{seconds:02d}",
+        "full_text": f'"{title(running)[:TITLE_LIMIT]}" {hours}:{minutes:02d}:{seconds:02d}',
         "color": "#00ff00",
     }
 
