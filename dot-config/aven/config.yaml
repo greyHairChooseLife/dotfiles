@@ -193,8 +193,51 @@ tui:
   - name: task-detail
     description: Open the task as a read-only tab and an editable description tab
     program: ~/.local/bin/aven-task-detail
-    keys: [z n]
+    keys: [z d]
     target: focused
     execution: wait
+    on_success: stay
+  - name: time-toggle
+    description: Start focused time for the selected task, or stop it when it runs
+    program: ~/.local/bin/tw-start
+    keys: [z s]
+    target: focused
+    execution: wait
+    on_success: refresh
+  - name: time-stop
+    description: Stop the running focus interval
+    program: ~/.local/bin/tw-stop
+    keys: [z S]
+    target: none
+    execution: wait
+    on_success: stay
+  - name: time-report
+    description: Open the global report as Markdown
+    program: ~/.local/bin/tw-report
+    keys: [z R]
+    target: none
+    execution: wait
+    on_success: stay
+  - name: time-running
+    description: Open the running task, or the candidate grid when idle
+    program: ~/.local/bin/tw-open
+    keys: [z n]
+    target: none
+    execution: wait
+    on_success: stay
+  - name: time-candidates
+    description: Open the candidate grid (active, todo, period)
+    program: ~/.local/bin/tw-open
+    args: [--grid]
+    keys: [z r]
+    target: none
+    execution: wait
+    on_success: stay
+  - name: time-fix
+    description: Trim or extend the selected task's recorded time
+    program: ~/.local/bin/tw-fix-prompt
+    keys: [z F]
+    target: none
+    execution: terminal
     on_success: stay
   appearance: auto
