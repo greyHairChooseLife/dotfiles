@@ -6,21 +6,12 @@ aven 태스크 보조 도구. 설치는 `install.sh` 한 번으로 끝나고, �
 
 | 이름 | 역할 |
 | --- | --- |
-| `task-timespent <ref>` | `active` 세션 기록으로 일별·총 소요 시간을 계산해 markdown 표로 출력 |
 | `aven-task-detail` | Aven TUI에서 선택한 태스크를 읽기 전용 snapshot 탭과 description 편집 탭으로 연다 |
 | `aven-backup` | 스냅샷 생성, 회전, 암호화, 원격 전송 |
 
-## task-timespent
-
-`aven.sqlite`의 `changes` 테이블에서 `status -> active` 전환을 재구성한다. 자정을 넘긴 세션은 날짜별로 나누고, 이관된 Taskwarrior `timespent` 메타데이터도 합산한다.
-
-```sh
-task-timespent HMB-YMT9
-```
-
 ## aven-task-detail
 
-Aven TUI의 `z n` 키에 묶여 있다. Neovim 한 프로세스에 탭 두 개를 연다.
+Aven TUI의 `z d` 키에 묶여 있다. Neovim 한 프로세스에 탭 두 개를 연다.
 
 | 탭 | 내용 |
 | --- | --- |
@@ -42,7 +33,7 @@ tui:
   - name: task-detail
     description: Open the task as a read-only tab and an editable description tab
     program: ~/.local/bin/aven-task-detail
-    keys: [z n]
+    keys: [z d]
     target: focused
     execution: wait
     on_success: stay
@@ -58,12 +49,26 @@ tui:
 
 | 명령 | 하는 일 |
 | --- | --- |
-| `aven-backup local` | `~/.local/share/aven-backups/daily/`에 tar 스냅샷 생성 후 최근 14개 유지 |
-| `aven-backup offsite` | 최신 스냅샷을 `weekly/`로 복사(8주 유지), export JSON 생성, 둘 다 GPG 암호화, gdrive와 GitHub에 전송 |
-| `aven-backup list` | 남아 있는 스냅샷 개수와 최근 파일 표시 |
+| `aven-backup local` | `daily/`에 aven tar와 timew tar.gz를 같은 타임스탬프로 생성, 각각 최근 14개 유지 |
+| `aven-backup offsite` | 최신 스냅샷을 `weekly/`로 복사(8주 유지), export JSON 생성, 전부 GPG 암호화, gdrive와 GitHub에 전송 |
+| `aven-backup list` | aven·timew 스냅샷 개수와 최근 파일 표시 |
 | `aven-backup restore <file>` | 스냅샷 복구. `.gpg`면 먼저 복호화한다 |
 
-`.tar`에는 `manifest.json`, `database.sqlite`, 첨부 이미지가 들어 있다. export JSON에는 첨부 바이트가 없다.
+스냅샷은 두 종류가 한 쌍으로 만들어진다.
+
+| 파일 | 내용 |
+| --- | --- |
+| `aven-<stamp>.tar` | `aven backup`이 만드는 아카이브(`manifest.json`, `database.sqlite`, 첨부 이미지) |
+| `timew-<stamp>.tar.gz` | `~/.local/share/timewarrior`(데이터)와 `~/.config/timewarrior`(설정)를 `$HOME` 기준 상대 경로로 담는다 |
+
+두 아카이브는 형식이 달라서 한 파일로 합치지 않는다. `aven backup restore`는 manifest와 엔트리 목록을
+검증하므로 남의 파일을 넣으면 거절한다.
+
+`restore`는 파일 이름으로 대상을 고른다. `timew-*`는 timewarrior만 복구하고, `aven-*`은 aven을 복구한
+뒤 같은 타임스탬프의 `timew-*` 쌍이 옆에 있으면 함께 복구한다. timew를 덮어쓰기 전에 현재 데이터를
+`~/.local/share/timewarrior.bak-<stamp>`로 복사해 둔다.
+
+export JSON에는 첨부 바이트가 없다.
 
 ### 자동 실행
 
@@ -138,7 +143,7 @@ aven-backup restore aven-YYYY-Www.tar.gpg
 
 | 경로 | 역할 |
 | --- | --- |
-| `bin/task-timespent` | 소요 시간 표 |
+| `bin/aven-task-detail` | 태스크 snapshot + description 편집 |
 | `bin/aven-backup` | 백업 스냅샷, 회전, 암호화, 전송 |
 | `backup.conf` | GPG 수신자, rclone 경로, 보관 개수 |
 | `systemd/` | 타이머와 서비스 유닛 |

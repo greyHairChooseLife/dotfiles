@@ -6,6 +6,10 @@
 #   aven-backup list       show the local snapshots
 #   aven-backup restore X  restore a snapshot, decrypting a .gpg file if needed
 #
+# Each run snapshots the aven database and the timewarrior data side by side
+# with the same timestamp. aven archives are made by `aven backup`; timewarrior
+# archives are plain tar.gz of the data and config directories.
+#
 # Local snapshots stay plaintext and live beside the database. Only the copies
 # that leave the machine are encrypted, with the public key in backup.conf.
 
@@ -35,6 +39,8 @@ prune() {
         rm -f "$file"
         echo "[pruned] $file"
     done
+    # An empty set makes ls fail; that is not an error worth aborting on.
+    return 0
 }
 
 encrypt() {
@@ -44,12 +50,31 @@ encrypt() {
     echo "[encrypted] $src.gpg"
 }
 
+# Snapshot the timewarrior data and config. Paths are stored relative to $HOME
+# so a restore is just `tar -xzf <file> -C $HOME`.
+snapshot_timew() { # $1 output path
+    local out=$1
+    local paths=()
+    [ -d "$HOME/.local/share/timewarrior" ] && paths+=(".local/share/timewarrior")
+    [ -d "$HOME/.config/timewarrior" ] && paths+=(".config/timewarrior")
+    if [ ${#paths[@]} -eq 0 ]; then
+        echo "[timew] skipped, no data"
+        return 0
+    fi
+    tar -czf "$out" -C "$HOME" "${paths[@]}"
+    echo "[timew] $out"
+}
+
 cmd_local() {
     need_aven
     mkdir -p "$DAILY"
-    local out="$DAILY/aven-$(date +%Y-%m-%d-%H%M%S).tar"
+    local stamp out
+    stamp=$(date +%Y-%m-%d-%H%M%S)
+    out="$DAILY/aven-$stamp.tar"
     "$AVEN" backup --output "$out"
-    prune "$DAILY" "$DAILY_KEEP" '*.tar'
+    prune "$DAILY" "$DAILY_KEEP" 'aven-*.tar'
+    snapshot_timew "$DAILY/timew-$stamp.tar.gz"
+    prune "$DAILY" "$DAILY_KEEP" 'timew-*.tar.gz'
 }
 
 cmd_offsite() {
@@ -70,16 +95,29 @@ cmd_offsite() {
     echo "[weekly] $weekly"
     prune "$WEEKLY" "$WEEKLY_KEEP" '*.tar'
 
+    local latest_timew weekly_timew
+    latest_timew=$(ls -1t "$DAILY"/timew-*.tar.gz 2>/dev/null | head -1 || true)
+    if [ -z "$latest_timew" ]; then
+        snapshot_timew "$DAILY/timew-$(date +%Y-%m-%d-%H%M%S).tar.gz"
+        latest_timew=$(ls -1t "$DAILY"/timew-*.tar.gz | head -1)
+    fi
+    weekly_timew="$WEEKLY/timew-$week.tar.gz"
+    cp -f "$latest_timew" "$weekly_timew"
+    echo "[weekly] $weekly_timew"
+    prune "$WEEKLY" "$WEEKLY_KEEP" 'timew-*.tar.gz'
+
     export_json="$EXPORTS/aven-$week.json"
     "$AVEN" export --output "$export_json"
     echo "[export] $export_json"
 
     encrypt "$weekly"
+    encrypt "$weekly_timew"
     encrypt "$export_json"
 
     rclone copy "$weekly.gpg" "$RCLONE_REMOTE/tarballs/"
+    rclone copy "$weekly_timew.gpg" "$RCLONE_REMOTE/tarballs/"
     rclone copy "$export_json.gpg" "$RCLONE_REMOTE/exports/"
-    echo "[gdrive] $weekly.gpg $export_json.gpg"
+    echo "[gdrive] $weekly.gpg $weekly_timew.gpg $export_json.gpg"
 
     if [ -d "$GIT_REPO/.git" ]; then
         mkdir -p "$GIT_REPO/exports"
@@ -98,26 +136,72 @@ cmd_offsite() {
 }
 
 cmd_list() {
-    printf 'daily  %s\n' "$(ls -1 "$DAILY"/*.tar 2>/dev/null | wc -l)"
-    printf 'weekly %s\n' "$(ls -1 "$WEEKLY"/*.tar 2>/dev/null | wc -l)"
+    printf 'daily  %s aven, %s timew\n' \
+        "$(ls -1 "$DAILY"/aven-*.tar 2>/dev/null | wc -l)" \
+        "$(ls -1 "$DAILY"/timew-*.tar.gz 2>/dev/null | wc -l)"
+    printf 'weekly %s aven, %s timew\n' \
+        "$(ls -1 "$WEEKLY"/aven-*.tar 2>/dev/null | wc -l)" \
+        "$(ls -1 "$WEEKLY"/timew-*.tar.gz 2>/dev/null | wc -l)"
     printf 'export %s\n' "$(ls -1 "$EXPORTS"/*.json 2>/dev/null | wc -l)"
     echo
-    ls -lhtr "$DAILY"/*.tar "$WEEKLY"/*.tar 2>/dev/null | tail -10 || true
+    ls -lhtr "$DAILY"/aven-*.tar "$DAILY"/timew-*.tar.gz \
+        "$WEEKLY"/aven-*.tar "$WEEKLY"/timew-*.tar.gz 2>/dev/null | tail -10 || true
+}
+
+maybe_decrypt() { # $1 file; prints the plaintext path
+    local file=$1 plain
+    if [ "${file##*.}" != "gpg" ]; then
+        printf '%s' "$file"
+        return 0
+    fi
+    plain=$(mktemp --suffix=.tar)
+    gpg --quiet --output "$plain" --decrypt "$file"
+    echo "[decrypted] $plain" >&2
+    printf '%s' "$plain"
+}
+
+restore_timew() { # $1 plaintext tar.gz
+    local file=$1 stamp backup
+    [ -f "$file" ] || die "no such file: $file"
+    stamp=$(date +%Y%m%d-%H%M%S)
+    if [ -d "$HOME/.local/share/timewarrior" ]; then
+        backup="$HOME/.local/share/timewarrior.bak-$stamp"
+        cp -a "$HOME/.local/share/timewarrior" "$backup"
+        echo "[timew] previous data at $backup"
+    fi
+    rm -rf "$HOME/.local/share/timewarrior"
+    tar -xzf "$file" -C "$HOME"
+    echo "[timew] restored"
+}
+
+restore_timew_sibling() { # $1 the aven snapshot path
+    local stamp sibling
+    stamp=$(basename "$1")
+    stamp=${stamp#aven-}
+    stamp=${stamp%%.tar*}
+    sibling="$(dirname "$1")/timew-$stamp.tar.gz"
+    if [ -f "$sibling" ]; then
+        restore_timew "$sibling"
+    else
+        echo "[timew] no snapshot beside $1" >&2
+    fi
 }
 
 cmd_restore() {
-    need_aven
-    local file=${1:-}
-    [ -n "$file" ] || die "usage: aven-backup restore <snapshot.tar|snapshot.tar.gpg>"
-    [ -f "$file" ] || die "no such file: $file"
-    if [ "${file##*.}" = "gpg" ]; then
-        local plain
-        plain=$(mktemp --suffix=.tar)
-        gpg --quiet --output "$plain" --decrypt "$file"
-        file=$plain
-        echo "[decrypted] $file"
-    fi
-    "$AVEN" backup restore "$file" --yes
+    local orig=${1:-} file
+    [ -n "$orig" ] || die "usage: aven-backup restore <snapshot.tar|.tar.gz|.gpg>"
+    [ -f "$orig" ] || die "no such file: $orig"
+
+    file=$(maybe_decrypt "$orig")
+
+    case "$(basename "$orig")" in
+    timew-*) restore_timew "$file" ;;
+    *)
+        need_aven
+        "$AVEN" backup restore "$file" --yes
+        restore_timew_sibling "$orig"
+        ;;
+    esac
 }
 
 case "${1:-}" in
