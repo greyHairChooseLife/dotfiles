@@ -1,33 +1,76 @@
 #!/usr/bin/env bash
-# Start or stop focused time for the Aven task Aven hands over on stdin.
+# Start or stop focused time.
 #
-#   no interval running      -> start one tagged with the ref, set the task active
-#   that same ref running    -> stop it (toggle)
-#   another ref running      -> start the new one; timew closes the previous
+#   Aven TUI:  reads the focused task from the JSON on stdin (`z s`)
+#   Shell:     tw-start <ref|suffix|id>
 #
-# Timewarrior closes any open interval at the new start time, so no explicit
-# stop is needed when switching tasks.
+# No interval or another task running: set the task active, then start tagging
+# the task id. That same task already running: stop it (toggle). Timewarrior
+# closes any open interval at the new start time, so switching tasks needs no
+# explicit stop.
 set -euo pipefail
 
-context=$(mktemp)
-trap 'rm -f "$context"' EXIT
+bin=$(dirname "$(readlink -f "$0")")
+db="${AVEN_DB:-${XDG_STATE_HOME:-$HOME/.local/state}/aven/db.sqlite}"
+
+usage() {
+    echo "usage: tw-start <ref|suffix|task-id>   (or run it from the Aven TUI)" >&2
+    exit 2
+}
+
+# resolve_target <ref|suffix|id> -> "workspace<TAB>id"
+resolve_target() {
+    local input=${1^^} suffix count rows
+    [ -f "$db" ] || return 1
+    count=$(sqlite3 -readonly "$db" \
+        "select count(*) from tasks where id = '$input';" 2>/dev/null || echo 0)
+    if [ "$count" = "1" ]; then
+        sqlite3 -readonly "$db" \
+            "select w.key || char(9) || t.id from tasks t
+               join projects p on p.id = t.project_id
+               join workspaces w on w.id = p.workspace_id
+              where t.id = '$input';"
+        return
+    fi
+    suffix=${input##*-}
+    [[ $suffix =~ ^[A-Z0-9]{4,16}$ ]] || return 1
+    rows=$(sqlite3 -readonly "$db" \
+        "select w.key || char(9) || t.id from tasks t
+           join projects p on p.id = t.project_id
+           join workspaces w on w.id = p.workspace_id
+          where t.id like '$suffix%';" 2>/dev/null || true)
+    [ "$(printf '%s\n' "$rows" | grep -c .)" = "1" ] || return 1
+    printf '%s\n' "$rows"
+}
+
+workspace=""
+task_id=""
+aven=""
 
 if [ -t 0 ]; then
-    echo "tw-start: expected Aven TUI JSON on stdin" >&2
-    exit 1
+    # Shell form: resolve the argument through the aven database.
+    target=${1:-}
+    [ -n "$target" ] || usage
+    if ! resolved=$(resolve_target "$target"); then
+        echo "tw-start: no single task matches '$target'" >&2
+        exit 1
+    fi
+    IFS=$'\t' read -r workspace task_id <<<"$resolved"
+else
+    # Aven TUI form: the whole task context arrives as JSON.
+    context=$(mktemp)
+    trap 'rm -f "$context"' EXIT
+    cat >"$context"
+
+    workspace=$(jq -r '.workspace.key // empty' "$context")
+    task_id=$(jq -r '.selection.primary.task.id // empty' "$context")
+    if [ -z "$task_id" ]; then
+        echo "tw-start: no focused task" >&2
+        exit 1
+    fi
+    aven=$(jq -r '.invocation.aven_exe // empty' "$context")
 fi
-cat > "$context"
 
-ref=$(jq -r '.selection.primary.ref // empty' "$context")
-task_id=$(jq -r '.selection.primary.task.id // empty' "$context")
-if [ -z "$ref" ] || [ -z "$task_id" ]; then
-    echo "tw-start: no focused task" >&2
-    exit 1
-fi
-
-ws=$(jq -r '.workspace.key // empty' "$context")
-
-aven=$(jq -r '.invocation.aven_exe // empty' "$context")
 if [ -z "$aven" ] || [ ! -x "$aven" ]; then
     aven=$(command -v aven || true)
 fi
@@ -42,11 +85,10 @@ if ! command -v timew >/dev/null 2>&1; then
 fi
 
 ws_args=()
-if [ -n "$ws" ]; then
-    ws_args=(--workspace "$ws")
+if [ -n "$workspace" ]; then
+    ws_args=(--workspace "$workspace")
 fi
 
-bin=$(dirname "$(readlink -f "$0")")
 notify() { # $1 summary, $2 body
     command -v notify-send >/dev/null 2>&1 || return 0
     notify-send -a timew "$1" "$2" >/dev/null 2>&1 || true
@@ -62,7 +104,7 @@ fi
 
 # Status first: a failure here leaves the timer untouched, so a retry cannot
 # toggle off an interval the user just started.
-"$aven" "${ws_args[@]}" edit "$ref" --status active >/dev/null
+"$aven" "${ws_args[@]}" edit "$task_id" --status active >/dev/null
 
 # The tag is the task id: it never changes, while a display ref is derived from
 # the project prefix and changes when a project is renamed.
