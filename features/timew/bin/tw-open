@@ -6,6 +6,8 @@
 #                      nothing running   -> the candidate grid
 #   tw-open --grid     always the candidate grid
 #   tw-open --refresh  rebuild the period report even if it was edited
+#   tw-open --inline   run aven in this terminal instead of a new pane, for
+#                      shell functions; the grid still needs its own window
 #
 # A target is a display ref (MISC-EJBH), a ref suffix (EJBH) or a full task id.
 # It is resolved through the aven database by id prefix, so a renamed project
@@ -29,12 +31,14 @@ fi
 
 grid=0
 refresh=0
+inline=0
 target=""
 for arg in "$@"; do
     case "$arg" in
     --grid) grid=1 ;;
     --refresh) refresh=1 ;;
-    -*) echo "usage: tw-open [<ref|suffix|id>] [--grid] [--refresh]" >&2; exit 2 ;;
+    --inline) inline=1 ;;
+    -*) echo "usage: tw-open [<ref|suffix|id>] [--grid] [--refresh] [--inline]" >&2; exit 2 ;;
     *)
         if [ -n "$target" ]; then
             echo "tw-open: one target at a time" >&2
@@ -102,6 +106,10 @@ open_wide() {
 open_task() {
     local aven
     aven=$(command -v aven || echo "$HOME/.local/bin/aven")
+    if [ "$inline" = "1" ]; then
+        "$aven" --workspace "$1" tui "$2"
+        return
+    fi
     open_split "$aven" --workspace "$1" tui "$2"
 }
 

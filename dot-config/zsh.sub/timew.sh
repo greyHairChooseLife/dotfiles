@@ -4,9 +4,9 @@
 # refuse to load the rest of this file.
 unalias tw twn 2>/dev/null
 
-# Open the task being tracked right now, or the candidate screen when nothing is
-# running. Same as the `z n` keybinding.
-twn() { tw-open }
+# Open the task being tracked right now in this terminal, or the candidate
+# screen when nothing is running.
+twn() { tw-open --inline }
 
 # tw            plain aven
 # tw <target>   open that task: display ref, ref suffix, or full task id
@@ -19,5 +19,5 @@ tw() {
         aven "$@"
         return
     fi
-    tw-open "$@"
+    tw-open --inline "$@"
 }

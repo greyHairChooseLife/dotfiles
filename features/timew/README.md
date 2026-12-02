@@ -122,6 +122,7 @@ apply? [y/N]
 | `tw-open` | `z n` | 돌고 있는 태스크를 aven으로. 없으면 후보 화면 |
 | `tw-open --grid` | `z r` | 돌고 있는 구간과 상관없이 항상 후보 화면 |
 | `tw-open <ref>` | | 지정한 태스크를 바로. ref · suffix · task id 모두 된다 |
+| `tw-open --inline` | | 셸 함수용. 새 pane 대신 지금 터미널에서 aven을 실행한다 |
 
 태스크를 열 때는 `z d`와 같은 방식이라 tmux 안이면 가로 split pane, 밖이면 Ghostty 새 창이다.
 워크스페이스를 바꾸지 않고 그 태스크를 보거나 조작할 수 있다.
@@ -215,8 +216,9 @@ tw EJBH3DANWF9X9KRZ   # full task id
 twn               # the task being tracked right now
 ```
 
-`tw`는 지정한 태스크를 aven으로 연다(`tw-open <target>`). `twn`은 돌고 있는 태스크를 열고, 없으면 후보
-화면을 연다. 둘 다 `dot-config/zsh.sub/timew.sh`에 있다.
+`tw`는 지정한 태스크를 aven으로 연다. 셸에서 부르는 것이라 새 pane이나 창을 만들지 않고 **지금 터미널**
+에서 aven이 뜬다(`tw-open --inline`). `twn`도 같은 방식으로 돌고 있는 태스크를 연다. 둘 다
+`dot-config/zsh.sub/timew.sh`에 있다.
 
 열 때는 ref가 아니라 **task id**를 aven에 넘긴다. ref는 프로젝트 prefix에서 파생되므로 이름이 바뀌면
 문자열이 달라지지만, id는 그대로다. 입력은 id 앞부분과 맞춰 찾으므로 prefix가 바뀐 옛 ref로도 열린다.
