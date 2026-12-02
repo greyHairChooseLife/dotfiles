@@ -90,7 +90,6 @@ return {
             dashboard.button("i3", "i3", ":cd ~/.config/i3 | e config<CR>"),
             dashboard.button("te", "term", ":cd ~/.config/ghostty | e config | set ft=toml<CR>"),
             dashboard.button("tm", "tmux", ":cd ~/.config/tmux | e tmux.conf<CR>"),
-            dashboard.button("av", "aven", ":cd ~/.config/aven | e config.yaml<CR>"),
             dashboard.button("vi", "vi", ":cd ~/.config | e nvim<CR>"),
             dashboard.button("ba", "bash", ":cd ~/.config | e zsh.sub/<CR>"),
 
