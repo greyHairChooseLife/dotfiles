@@ -30,7 +30,7 @@ wk_map({
 wk_map({
     ["<Space>u"] = {
         group = "UI",
-        order = { "i", "s", "S", "d", "t" },
+        order = { "i", "s", "S", "d", "t", "L" },
         ["i"] = { "<cmd>IBLToggle<CR>", desc = "IBL-toggle", mode = "n" },
         ["s"] = {
             function()
@@ -54,6 +54,29 @@ wk_map({
                 end
             end,
             desc = "signcolumn toggle (all wins)",
+            mode = "n",
+        },
+        ["L"] = {
+            function()
+                -- WINDOW LOCAL:: 'CursorLine' is remapped to an underline-only
+                -- group so the line stays thin, and the previous 'winhighlight'
+                -- is restored when the toggle goes off.
+                local saved = vim.w.cursorline_thin_saved_winhl
+
+                if saved ~= nil then
+                    vim.wo.cursorline = false
+                    vim.wo.winhighlight = saved
+                    vim.w.cursorline_thin_saved_winhl = nil
+                    return
+                end
+
+                vim.api.nvim_set_hl(0, "CursorLineThin", { underline = true })
+                vim.w.cursorline_thin_saved_winhl = vim.wo.winhighlight
+                vim.wo.winhighlight = vim.wo.winhighlight == "" and "CursorLine:CursorLineThin"
+                    or vim.wo.winhighlight .. ",CursorLine:CursorLineThin"
+                vim.wo.cursorline = true
+            end,
+            desc = "cursorline toggle (thin)",
             mode = "n",
         },
         ["v"] = { ToggleVirtualText, desc = "virtual text toggle", mode = { "n" } },

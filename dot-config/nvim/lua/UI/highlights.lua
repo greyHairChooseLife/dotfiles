@@ -36,6 +36,8 @@ local template = [[
   highlight CurSearch gui=bold guibg=$blue_flag guifg=$on_accent
   highlight Visual guibg=$bg_visual guifg=NONE
   highlight CursorLine guibg=$bg_cursorline guifg=NONE
+  " <Space>uL remaps CursorLine to this group: thin underline, no background.
+  highlight CursorLineThin guibg=NONE guifg=NONE gui=underline
   highlight Folded guibg=$bg_fold guifg=$folded_fg gui=NONE
   highlight StatusLine guifg=$bar_fg guibg=$bg_bar
   highlight StatusLineNC guifg=$bar_fg_nc guibg=$bg_bar
