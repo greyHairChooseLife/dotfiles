@@ -45,32 +45,49 @@ active_since() { # $1 task_id, $2 fallback_iso
 }
 
 pre() {
-    local json refs r tid out tmp start_iso stop_iso
+    local json refs r tid out tmp start_iso stop_iso note
     json=$("${AVEN[@]}" list -A --status active --json 2>/dev/null)
     refs=$(jq -r '.[].ref' <<<"$json" 2>/dev/null)
 
-    # Suspend time is not focus time: close the interval at the suspend moment.
-    # The timew data is written before the machine freezes, so the end timestamp
-    # stays honest even if the lid stays shut for hours.
-    if [ "${LID_HOOK_DRY:-0}" != "1" ] &&
-        command -v timew >/dev/null 2>&1 &&
+    # Focus interval, if one is running. Capture it before anything stops it:
+    # timew knows when the work started, while the aven change log only records
+    # when the status changed, which can be days earlier.
+    local tw_tag="" tw_start=""
+    if command -v timew >/dev/null 2>&1 &&
         [ "$(timew get dom.active 2>/dev/null || echo 0)" = "1" ]; then
-        timew stop >/dev/null 2>&1 || true
+        tw_tag=$(timew get dom.active.tags.1 2>/dev/null || true)
+        tw_start=$(timew get dom.active.start 2>/dev/null || true)
+        # Suspend time is not focus time: close the interval now. The data is
+        # written before the machine freezes, so the end stays honest.
+        if [ "${LID_HOOK_DRY:-0}" != "1" ]; then
+            timew stop >/dev/null 2>&1 || true
+        fi
     fi
+
+    stop_iso=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
+    local timer_matched=0
 
     tmp=$(mktemp) || exit 1
     {
         printf '# Suspended %s\n\n' "$(date '+%Y-%m-%d %H:%M')"
-        if [ -z "$refs" ]; then
+        if [ -z "$refs" ] && [ -z "$tw_tag" ]; then
             printf -- '-   (no active task)\n'
         fi
         for r in $refs; do
             tid=$(field "$json" "$r" id)
             out=$(field "$json" "$r" title)
-            start_iso=$(active_since "$tid" "$(field "$json" "$r" updated_at)")
-            stop_iso=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
+            note=""
+            if [ -n "$tw_tag" ] && [[ $tid == "${tw_tag##*-}"* ]]; then
+                start_iso=$tw_start
+                note=" — timer"
+                timer_matched=1
+            else
+                start_iso=$(active_since "$tid" "$(field "$json" "$r" updated_at)")
+            fi
 
-            printf -- '-   `%s` %s (%s)\n' "$r" "$out" "$(field "$json" "$r" project)"
+            [ "${#out}" -gt 120 ] && out="${out:0:119}…"
+            printf -- '-   `%s` `%s` %s (%s)%s\n' \
+                "$r" "$tid" "$out" "$(field "$json" "$r" project)" "$note"
             printf -- '    -   start: %s\n' "$(iso_local "$start_iso")"
 
             if [ "${LID_HOOK_DRY:-0}" != "1" ]; then
@@ -79,7 +96,20 @@ pre() {
 
             printf -- '    -   stop:  %s\n' "$(iso_local "$stop_iso")"
             printf -- '    -   spent: %s\n' "$(duration "$(iso_epoch "$start_iso")" "$(iso_epoch "$stop_iso")")"
+            printf -- '    -   resume: tw-start %s\n' "$tid"
         done
+
+        # The timer ran on a task that aven does not have as active. Report it
+        # anyway, otherwise the suspend report loses that work silently.
+        if [ -n "$tw_tag" ] && [ "$timer_matched" = "0" ]; then
+            out=$("$HOME/.local/bin/tw-title" "$tw_tag" 2>/dev/null || printf '%s' "$tw_tag")
+            [ "${#out}" -gt 120 ] && out="${out:0:119}…"
+            printf -- '-   `%s` %s — timer\n' "$tw_tag" "$out"
+            printf -- '    -   start: %s\n' "$(iso_local "$tw_start")"
+            printf -- '    -   stop:  %s\n' "$(iso_local "$stop_iso")"
+            printf -- '    -   spent: %s\n' "$(duration "$(iso_epoch "$tw_start")" "$(iso_epoch "$stop_iso")")"
+            printf -- '    -   resume: tw-start %s\n' "$tw_tag"
+        fi
         printf -- '\n\n\n---\n\n\n\n\n'
     } >"$tmp"
 

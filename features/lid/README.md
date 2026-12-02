@@ -24,5 +24,13 @@ cd ~/Systems/dotfiles && ./features/lid/install.sh
 sudo는 systemd hook 설치에만 사용된다. 끄려면 `./features/lid/uninstall.sh`.
 
 suspend 시 `timew stop`을 부르므로 덮개를 닫은 시간은 집중 시간에 들어가지 않는다. resume 후 자동으로
-다시 시작하지는 않는다. hook은 `~/.local/bin/lid-hook` 심볼릭 링크를 호출하므로 `bin/lid-hook`만
-고치면 재설치 없이 반영된다.
+다시 시작하지는 않는다.
+
+보고서는 aven 상태만 보지 않고 돌고 있던 timew 구간도 함께 적는다. 구간이 있던 태스크는 `— timer`로
+표시하고 시작 시각을 aven 변경 기록이 아니라 timew 구간 시작으로 쓴다. aven에서 active가 아닌 태스크에
+타이머가 돌고 있었어도 목록에 남는다.
+
+각 항목은 display ref와 task id를 함께 보여 주고, 마지막 줄에 `resume: tw-start <id>`를 붙인다. 그대로
+붙여 넣으면 작업을 다시 시작한다.
+
+hook은 `~/.local/bin/lid-hook` 심볼릭 링크를 호출하므로 `bin/lid-hook`만 고치면 재설치 없이 반영된다.
