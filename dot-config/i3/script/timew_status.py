@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """
-i3bar segment: the running Timewarrior interval and the day so far.
+i3bar segment: the running Timewarrior interval and its time today.
 
 Sits at the left of the bar. While an interval runs it shows the aven title in
-double quotes plus the total time recorded today - not the length of the
-current interval - and `idle` when nothing runs. Title lookups are cached per
-tag, so the per-second tick costs one `timew export` call.
+double quotes plus the time that task recorded today, clipped at local
+midnight, and `No running task` when nothing runs. Title lookups are cached
+per tag, so the per-second tick costs one `timew export` call.
 
 Needs `general { interval = 1 }` in i3status.conf to tick every second.
 """
 
 import calendar
+import datetime as dt
 import json
 import os
 import sqlite3
@@ -64,27 +65,37 @@ def title(tag):
     return name
 
 
-def day_state():
-    """Total seconds recorded today and the tag of the open interval, if any."""
+def running_state():
+    """Seconds the running task recorded today, and its tag.
+
+    Other tasks do not count. An interval that crosses local midnight counts
+    only the part after midnight.
+    """
     try:
         intervals = json.loads(timew("export", ":day") or "[]")
     except ValueError:
         intervals = []
     now = time.time()
+    running = next(
+        (iv["tags"][0] for iv in intervals if not iv.get("end") and iv.get("tags")),
+        None,
+    )
+    if running is None:
+        return 0.0, None
+    day_start = dt.datetime.combine(dt.date.fromtimestamp(now), dt.time()).timestamp()
     total = 0.0
-    running = None
     for iv in intervals:
-        start = epoch(iv["start"])
+        if not iv.get("tags") or iv["tags"][0] != running:
+            continue
+        start = max(epoch(iv["start"]), day_start)
         end = epoch(iv["end"]) if iv.get("end") else now
         if end > start:
             total += end - start
-        if not iv.get("end") and iv.get("tags"):
-            running = iv["tags"][0]
     return total, running
 
 
 def segment():
-    total, running = day_state()
+    total, running = running_state()
     if running is None:
         return dict(IDLE)
     hours, rest = divmod(int(total), 3600)
