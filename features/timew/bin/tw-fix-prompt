@@ -11,28 +11,46 @@ bin=$(dirname "$(readlink -f "$0")")
 context=${AVEN_COMMAND_CONTEXT:-}
 
 ref=""
+task_id=""
 if [ -n "$context" ] && [ -f "$context" ]; then
     ref=$(jq -r '.selection.primary.ref // empty' "$context" 2>/dev/null || true)
+    task_id=$(jq -r '.selection.primary.task.id // empty' "$context" 2>/dev/null || true)
 fi
 if [ -z "$ref" ] && [ $# -gt 0 ]; then
     ref=$1
 fi
+ref=${ref^^}
+task_id=${task_id^^}
+
+# Intervals are tagged with the task id, which never changes. A display ref is
+# only a fallback for older tags and for the CLI form.
+if [ -z "$task_id" ] && [ -n "$ref" ]; then
+    db="${AVEN_DB:-${XDG_STATE_HOME:-$HOME/.local/state}/aven/db.sqlite}"
+    suffix=${ref##*-}
+    if [ -f "$db" ] && [[ $suffix =~ ^[A-Z0-9]{4,16}$ ]]; then
+        task_id=$(sqlite3 -readonly "$db" \
+            "select id from tasks where id like '$suffix%';" 2>/dev/null || true)
+        [ "$(printf '%s\n' "$task_id" | grep -c .)" = "1" ] || task_id=""
+    fi
+fi
 
 pause() { read -r -p "Enter to return to aven" _ || true; }
 
-if [ -z "$ref" ]; then
+if [ -z "$task_id" ]; then
     echo "tw-fix: no focused task"
     pause
     exit 0
 fi
 
-title=$("$bin/tw-title" "$ref")
-mine=$(timew export | jq -c --arg ref "$ref" '
-    [ .[] | select((.tags // []) | index($ref) != null)
+title=$("$bin/tw-title" "$task_id")
+mine=$(timew export | jq -c --arg id "$task_id" --arg ref "$ref" '
+    [ .[] | select((.tags // []) as $t
+                   | (($t | index($id)) != null
+                      or ($ref != "" and ($t | index($ref)) != null)))
           | select((.tags // []) | index("legacy") == null) ]
 ')
 if [ "$(jq 'length' <<<"$mine")" = "0" ]; then
-    echo "no recorded time for $ref"
+    echo "no recorded time for ${ref:-$task_id}"
     echo "$title"
     pause
     exit 0
@@ -72,5 +90,5 @@ if [ -z "$answer" ]; then
     exit 0
 fi
 
-"$bin/tw-fix" "$ref" "$answer" || true
+"$bin/tw-fix" "${ref:-$task_id}" "$answer" || true
 pause
