@@ -107,8 +107,11 @@ open_task() {
     local aven
     aven=$(command -v aven || echo "$HOME/.local/bin/aven")
     if [ "$inline" = "1" ]; then
-        "$aven" --workspace "$1" tui "$2"
-        return
+        # exec so aven replaces this script as the pane's foreground process.
+        # tmux reads pane_current_command from the process group leader; without
+        # exec it stays "bash", and the C-j/C-k bindings that test for "aven"
+        # never fire.
+        exec "$aven" --workspace "$1" tui "$2"
     fi
     open_split "$aven" --workspace "$1" tui "$2"
 }
