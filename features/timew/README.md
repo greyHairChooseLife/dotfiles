@@ -164,13 +164,14 @@ tw-candidates period   # 이번 주와 이번 달에 기록이 있는 모든 태
 
 | 모드 | 내용 |
 | --- | --- |
-| `active` | 표 두 개. Active는 active 상태, Urgent는 우선순위 urgent다. 둘 다 Id · Workspace · Project · Title · Today · Week · Month · Total이고, Urgent에만 Status가 붙는다 |
+| `active` | 표 두 개. Active는 active 상태, Urgent는 우선순위 urgent이면서 Active에 없는 태스크다. 둘 다 Id · Workspace · Project · Title · Today · Week · Month · Total이고, Urgent에만 Status가 붙는다 |
 | `todo` | 워크스페이스마다 `##`. Id · Project · Title · Due · Total · Last. blocked와 urgent 태스크는 뺀다 |
 | `period` | `## This week`과 `## This month` 두 구획. Project · Title · Status · Today · Week · Month · Total |
 
-`Urgent` 표는 우선순위가 `urgent`인 태스크를 상태와 상관없이 모은다. 끝난 태스크(`done`, `canceled`)만
-빼고, 그래서 Status 열이 하나 더 붙는다. 정렬은 워크스페이스 → 프로젝트 → 마감일 → 제목이다.
-Active 표는 그대로 두고, Todo 표에서는 urgent 태스크를 뺀다. 같은 줄을 두 번 읽지 않게 하려는 것이다.
+`Urgent` 표는 우선순위가 `urgent`인 태스크를 모으되 Active 표에 이미 나온 태스크는 뺀다. 끝난
+태스크(`done`, `canceled`)도 빼고, 그래서 Status 열이 하나 더 붙는다. 정렬은 워크스페이스 →
+프로젝트 → 마감일 → 제목이다. Active 표는 그대로 두고, Todo 표에서도 urgent 태스크를 뺀다. 같은
+줄을 두 번 읽지 않게 하려는 것이다.
 
 `Todo` 표는 blocked 태스크와 urgent 태스크를 빼고 보여 준다. blocked는 `aven list --blocked`와 같은
 규칙이다. 의존 대상이 `done`이나 `canceled`가 되거나 삭제되면 그때부터 다시 나온다. Active와 Urgent

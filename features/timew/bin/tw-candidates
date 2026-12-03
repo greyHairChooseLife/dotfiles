@@ -2,7 +2,8 @@
 """One document per mode, for the candidate layout.
 
   tw-candidates active   the active tasks, then every urgent priority task that
-                         is not done or canceled (with a status column); each
+                         is not active, done, or canceled (with a status
+                         column); each
                          table is grouped by workspace and project and carries
                          the time recorded today, this week, this month, and in
                          total
@@ -214,9 +215,13 @@ def active_doc(entries, totals, shares):
 
 
 def urgent_doc(entries, totals, shares):
-    """Urgent priority, whatever the status, as long as the task is open."""
+    """Urgent priority that the active table does not already show."""
     print("**Urgent**\n")
-    rows = [r for r in entries if r[3] == "urgent" and r[2] not in ("done", "canceled")]
+    rows = [
+        r
+        for r in entries
+        if r[3] == "urgent" and r[2] not in ("active", "done", "canceled")
+    ]
     if not rows:
         print("Nothing urgent.")
         return
