@@ -198,7 +198,7 @@ tui:
     execution: wait
     on_success: stay
   - name: task-detail
-    description: Open the task as a read-only tab and an editable description tab
+    description: Open the task with snapshot, description edit, and new note tabs
     program: ~/.local/bin/aven-task-detail
     keys: [z d]
     target: focused

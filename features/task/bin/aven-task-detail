@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Open the focused Aven task in one Neovim instance with two tabs:
+# Open the focused Aven task in one Neovim instance with three tabs:
 #   1. read-only snapshot of the whole task
 #   2. editable description, written back to Aven on save
+#   3. new note, appended to Aven on save
 set -euo pipefail
 
 context=$(mktemp)
@@ -39,13 +40,12 @@ cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/aven/task-detail"
 mkdir -p "$cache_dir"
 snapshot="$cache_dir/$ref.md"
 description="$cache_dir/$ref.description.md"
+note="$cache_dir/$ref.note.md"
+jq_filter="$cache_dir/task-detail.jq"
+context_json="$cache_dir/$ref.context.json"
 script="$cache_dir/$ref.tabs.vim"
 
-snapshot_json=$(mktemp)
-trap 'rm -f "$context" "$snapshot_json"' EXIT
-"$aven_exe" context "$ref" "${db_args[@]}" "${ws_args[@]}" --json --full > "$snapshot_json"
-
-jq -r '
+cat > "$jq_filter" <<'JQ'
 def or_none: if . == "" or . == null then "none" else . end;
 
 "# \(.task.title)",
@@ -90,7 +90,15 @@ def or_none: if . == "" or . == null then "none" else . end;
 (if ((.attachments // []) | length) == 0 then "_None._"
  else ((.attachments // [])[] | "- \(.filename // .id) (\(.media_type // "?"), \(.byte_size // 0) bytes)") end),
 ""
-' "$snapshot_json" > "$snapshot"
+JQ
+
+render_snapshot() {
+    "$aven_exe" context "$ref" "${db_args[@]}" "${ws_args[@]}" --json --full > "$context_json"
+    jq -r -f "$jq_filter" "$context_json" > "$snapshot.tmp"
+    mv -f "$snapshot.tmp" "$snapshot"
+}
+
+render_snapshot
 
 hash_line=$("$aven_exe" text get "$ref" description "${db_args[@]}" "${ws_args[@]}" --output "$description")
 sha=$(printf '%s\n' "$hash_line" | sed -n 's/.*sha256=\([0-9a-f]\{64\}\).*/\1/p')
@@ -99,22 +107,43 @@ if [ -z "$sha" ]; then
     exit 1
 fi
 
+: > "$note"
+
 vim_escape() { printf '%s' "${1//\'/\'\'}"; }
 
 write_args=("$aven_exe" text set "$ref" description "${db_args[@]}" "${ws_args[@]}" --file "$description")
 write_cmd=$(printf '%q ' "${write_args[@]}")
 
+note_args=("$aven_exe" note "$ref" "${db_args[@]}" "${ws_args[@]}" --file "$note")
+note_cmd=$(printf '%q ' "${note_args[@]}")
+
+render_cmd=$(printf '%q ' "$aven_exe" context "$ref" "${db_args[@]}" "${ws_args[@]}" --json --full)
+render_cmd+="> $(printf '%q' "$context_json")"
+render_cmd+=" && jq -r -f $(printf '%q' "$jq_filter") $(printf '%q' "$context_json") > $(printf '%q' "$snapshot.tmp")"
+render_cmd+=" && mv -f $(printf '%q' "$snapshot.tmp") $(printf '%q' "$snapshot")"
+
 cat > "$script" <<EOF
 let s:snapshot = '$(vim_escape "$snapshot")'
 let s:description = '$(vim_escape "$description")'
+let s:note = '$(vim_escape "$note")'
 let s:cmd = '$(vim_escape "$write_cmd")'
+let s:note_cmd = '$(vim_escape "$note_cmd")'
+let s:render_cmd = '$(vim_escape "$render_cmd")'
 let s:sha = '$sha'
+
+function! s:NameTab(name) abort
+  call settabvar(tabpagenr(), 'tabname', a:name)
+  redrawtabline
+endfunction
 
 execute 'edit ' . fnameescape(s:snapshot)
 setlocal readonly nomodifiable
+let s:snapshot_win = win_getid()
+call s:NameTab('Task')
 
 execute 'tabnew ' . fnameescape(s:description)
 setlocal filetype=markdown
+call s:NameTab('Description')
 
 function! s:AvenWrite() abort
   let out = system(s:cmd . '--if-sha256 ' . shellescape(s:sha) . ' 2>&1')
@@ -126,6 +155,38 @@ function! s:AvenWrite() abort
   endif
 endfunction
 autocmd BufWritePost <buffer> call s:AvenWrite()
+
+execute 'tabnew ' . fnameescape(s:note)
+setlocal filetype=markdown
+call s:NameTab('Note')
+
+function! s:AvenRefresh() abort
+  let out = system(s:render_cmd . ' 2>&1')
+  if v:shell_error
+    echohl ErrorMsg | echomsg 'aven: ' . substitute(out, '\\n', ' ', 'g') | echohl None
+    return
+  endif
+  if nvim_win_is_valid(s:snapshot_win)
+    call win_execute(s:snapshot_win, 'silent edit!')
+  endif
+endfunction
+
+function! s:AvenAddNote() abort
+  if empty(trim(join(readfile(s:note), "\\n")))
+    echomsg 'aven: empty note, skipped'
+    return
+  endif
+  let out = system(s:note_cmd . ' 2>&1')
+  if v:shell_error
+    echohl ErrorMsg | echomsg 'aven: ' . substitute(out, '\\n', ' ', 'g') | echohl None
+    return
+  endif
+  silent %delete _
+  setlocal nomodified
+  call s:AvenRefresh()
+  echomsg 'aven: note added'
+endfunction
+autocmd BufWritePost <buffer> call s:AvenAddNote()
 
 tabfirst
 EOF

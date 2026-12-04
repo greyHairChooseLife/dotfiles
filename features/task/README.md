@@ -6,19 +6,24 @@ aven 태스크 보조 도구. 설치는 `install.sh` 한 번으로 끝나고, �
 
 | 이름 | 역할 |
 | --- | --- |
-| `aven-task-detail` | Aven TUI에서 선택한 태스크를 읽기 전용 snapshot 탭과 description 편집 탭으로 연다 |
+| `aven-task-detail` | Aven TUI에서 선택한 태스크를 읽기 전용 snapshot 탭, description 편집 탭, 새 노트 탭으로 연다 |
 | `aven-backup` | 스냅샷 생성, 회전, 암호화, 원격 전송 |
 
 ## aven-task-detail
 
-Aven TUI의 `z d` 키에 묶여 있다. Neovim 한 프로세스에 탭 두 개를 연다.
+Aven TUI의 `z d` 키에 묶여 있다. Neovim 한 프로세스에 탭 세 개를 연다.
 
-| 탭 | 내용 |
-| --- | --- |
-| 1 | 전체 태스크 snapshot. `readonly` + `nomodifiable` |
-| 2 | description 편집 버퍼. 저장하면 Aven에 반영 |
+| 탭 | tabname | 내용 |
+| --- | --- | --- |
+| 1 | `Task` | 전체 태스크 snapshot. `readonly` + `nomodifiable` |
+| 2 | `Description` | description 편집 버퍼. 저장하면 Aven에 반영 |
+| 3 | `Note` | 새 노트 버퍼. 저장하면 append |
 
-탭 1은 `aven context --json --full` 결과를 `~/.cache/aven/task-detail/<ref>.md`에 렌더링한다. 탭 2는 `aven text get`으로 description을 `~/.cache/aven/task-detail/<ref>.description.md`에 쓰고, 저장할 때마다 `aven text set --if-sha256`으로 반영한다. 저장에 성공하면 다음 저장을 위해 hash를 갱신하고, 다른 곳에서 먼저 수정했으면 hash가 맞지 않아 저장을 거부한다. 탭 전환은 `gt`와 `gT`.
+탭 1은 `aven context --json --full` 결과를 `~/.cache/aven/task-detail/<ref>.md`에 렌더링한다. 탭 2는 `aven text get`으로 description을 `~/.cache/aven/task-detail/<ref>.description.md`에 쓰고, 저장할 때마다 `aven text set --if-sha256`으로 반영한다. 저장에 성공하면 다음 저장을 위해 hash를 갱신하고, 다른 곳에서 먼저 수정했으면 hash가 맞지 않아 저장을 거부한다.
+
+탭 3은 비어 있는 `<ref>.note.md`로 시작한다. 저장하면 `aven note --file`로 append하고, 버퍼를 비운 뒤 탭 1을 다시 렌더링한다. 빈 버퍼는 append하지 않는다. Aven 노트는 append 전용이라(`note`, `note-show`, `note-delete`) 기존 노트 본문은 탭 1에서 읽기 전용으로만 보인다.
+
+탭 이름은 `tabname` 탭 변수로 지정한다. nvim 설정의 커스텀 tabline이 이 변수를 읽으므로 `Task`, `Description`, `Note`가 그대로 표시된다. 탭 전환은 `gt`와 `gT`.
 
 -   tmux 안에서 실행하면 가로 split pane을 연다.
 -   tmux 밖이면 Ghostty 새 창을 연다.
@@ -31,7 +36,7 @@ Aven TUI의 `z d` 키에 묶여 있다. Neovim 한 프로세스에 탭 두 개�
 tui:
   commands:
   - name: task-detail
-    description: Open the task as a read-only tab and an editable description tab
+    description: Open the task with snapshot, description edit, and new note tabs
     program: ~/.local/bin/aven-task-detail
     keys: [z d]
     target: focused
