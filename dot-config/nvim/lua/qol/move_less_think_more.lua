@@ -25,6 +25,13 @@ local function refresh_statusline()
     pcall(vim.cmd, "redraw")
 end
 
+-- An unset mark resolves to line 0. getpos covers buffer marks, global marks
+-- (A-Z, 0-9), and special marks ('.', '<', '>', ...) in one call.
+local function mark_is_set(mark)
+    local ok, pos = pcall(vim.fn.getpos, "'" .. mark)
+    return not ok or pos[2] ~= 0
+end
+
 local function jump_to_mark()
     vim.g.jump_pending = true
     refresh_statusline()
@@ -32,6 +39,11 @@ local function jump_to_mark()
     vim.g.jump_pending = false
     refresh_statusline()
     if not ok or char == "\27" then return "" end -- Esc or C-c cancels
+    -- Jumping to an unset mark would raise E20 at error level, so warn instead
+    if not mark_is_set(char) then
+        vim.notify("Mark not set: " .. char, vim.log.levels.WARN)
+        return ""
+    end
     return "`" .. char
 end
 
