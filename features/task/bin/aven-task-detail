@@ -48,6 +48,20 @@ script="$cache_dir/$ref.tabs.vim"
 cat > "$jq_filter" <<'JQ'
 def or_none: if . == "" or . == null then "none" else . end;
 
+def bump_headers($n):
+  reduce (split("\n")[]) as $line
+    ({fence: false, out: []};
+     if ($line | test("^\\s*(`{3}|~{3})")) then
+       .fence = (.fence | not) | .out += [$line]
+     elif ((.fence | not) and ($line | test("^#{1,6}(\\s|$)"))) then
+       .out += [$line
+         | capture("^(?<hashes>#{1,6})(?<rest>(\\s|$).*)$")
+         | ("#" * ([6, ((.hashes | length) + $n)] | min)) + .rest]
+     else
+       .out += [$line]
+     end)
+  | .out | join("\n");
+
 "# \(.task.title)",
 "",
 "`\(.task.display_ref)` · \(.task.status) · \(.task.priority)",
@@ -66,7 +80,7 @@ def or_none: if . == "" or . == null then "none" else . end;
 "## Notes",
 "",
 (if (.notes | length) == 0 then "_No notes._"
- else (.notes[] | "### \(.created_at)\n\n\(.body)\n") end),
+ else (.notes[] | "### \(.created_at)\n\n\(.body | bump_headers(2))\n") end),
 "## Metadata",
 "",
 (if (.metadata | length) == 0 then "_None._"
