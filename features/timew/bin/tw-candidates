@@ -143,7 +143,12 @@ def calendar_lines(today):
             for day in week
         ]
         line = " ".join(cells)
-        lines.append("**" + line + "**" if current else line)
+        if current:
+            # Keep leading padding outside the bold run: "**" followed by a
+            # space does not open emphasis, so the markers would render as text.
+            lead = len(line) - len(line.lstrip(" "))
+            line = line[:lead] + "**" + line[lead:] + "**"
+        lines.append(line)
     return lines
 
 
