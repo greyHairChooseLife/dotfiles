@@ -84,7 +84,7 @@ return {
                     cyclic = true,
                 }),
                 augend.constant.new({
-                    elements = { "void", "char", "int", "double" },
+                    elements = { "void", "char", "int", "long long", "float", "double" },
                     word = true,
                     cyclic = true,
                 }),
