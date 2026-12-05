@@ -48,13 +48,14 @@ def load_rows(db):
         select t.id as ref, t.created_at, m.value, e.value
         from task_metadata m
         join metadata_fields f on f.id = m.field_id and f.key = 'time_spent'
-        join tasks t on t.id = m.task_id
+        join tasks t on t.id = m.task_id and t.workspace_id = m.workspace_id
         join projects p on p.id = t.project_id
         left join metadata_fields fe
                on fe.workspace_id = m.workspace_id and fe.key = 'ended_at'
         left join task_metadata e
                on e.workspace_id = m.workspace_id and e.task_id = m.task_id
               and e.field_id = fe.id
+        where t.deleted = 0
         """,
     ).fetchall()
     conn.close()

@@ -88,7 +88,11 @@ def clip(text, columns):
 
 
 def load_tasks(db):
-    """Map every task id to its title, project and workspace.
+    """Map every live task id to its title, project and workspace.
+
+    Deleted tasks are excluded, so deleted time never rolls into
+    Per project or Per workspace totals. Use tw-candidates period
+    Deleted section when deleted time needs a look.
 
     timew tags carry a display ref, and a display ref is derived from the
     project prefix and the task id. A prefix rename, a task move, or a suffix
@@ -96,21 +100,25 @@ def load_tasks(db):
     on the ref suffix - which is a slice of the id - rather than on the ref.
     """
     if not os.path.exists(db):
-        return {}
+        return {}, set()
     conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
     rows = conn.execute(
         """
-        select t.id, t.title, p.name, w.name
+        select t.id, t.title, p.name, w.name, t.deleted
         from tasks t
         join projects p on p.id = t.project_id
         join workspaces w on w.id = p.workspace_id
         """
     ).fetchall()
     conn.close()
-    return {
-        task_id: {"title": title, "project": project, "workspace": workspace}
-        for task_id, title, project, workspace in rows
-    }
+    tasks = {}
+    deleted = set()
+    for task_id, title, project, workspace, is_deleted in rows:
+        if is_deleted:
+            deleted.add(task_id)
+            continue
+        tasks[task_id] = {"title": title, "project": project, "workspace": workspace}
+    return tasks, deleted
 
 
 def resolve_tag(tag, tasks):
@@ -186,9 +194,17 @@ def collect(db):
         sums[tag]["Total"] += overlap(start, end, None, None)
 
     entries = []
-    tasks = load_tasks(db)
+    tasks, deleted_ids = load_tasks(db)
     for tag, values in sums.items():
+        if tag in deleted_ids:
+            continue
         task_id = resolve_tag(tag, tasks)
+        if task_id is None:
+            # Tag may belong to a deleted task via suffix match; skip those.
+            suffix = tag.rsplit("-", 1)[-1].upper()
+            if 4 <= len(suffix) <= 16 and suffix.isalnum():
+                if any(d.startswith(suffix) for d in deleted_ids):
+                    continue
         info = tasks.get(task_id, {}) if task_id else {}
         title = info.get("title") or tag
         entries.append(
