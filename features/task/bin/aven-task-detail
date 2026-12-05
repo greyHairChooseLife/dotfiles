@@ -80,7 +80,7 @@ def bump_headers($n):
 "## Notes",
 "",
 (if (.notes | length) == 0 then "_No notes._"
- else (.notes[] | "### \(.created_at)\n\n\(.body | bump_headers(2))\n") end),
+ else (.notes | sort_by(.created_at) | reverse | .[] | "### \(.created_at)\n\n\(.body | bump_headers(2))\n") end),
 "## Metadata",
 "",
 (if (.metadata | length) == 0 then "_None._"
