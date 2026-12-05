@@ -1,10 +1,19 @@
 # Find or create assigned task
 
-You must find the active task or start a task in aven, which covers user request.
+Find the task being tracked:
 
--   If nothing clearly matches, ask: "No matching task found. Create one?"
--   If something matched and not active, ask to start.
--   Trivial/reactive queries without a specific purpose do not need a task.
+```sh
+twr            # the running task id, or "no running task"
+twr --context  # the full task: title, description, metadata, notes
+```
+
+-   Running task covers the request: work on it, and read it with `twr --context`.
+-   Running task is unrelated: answer directly, or ask to switch.
+-   Nothing running, trivial or reactive request: answer without a task.
+-   Nothing running, no clear match: search with `aven search -A "<terms>"`, or with
+    `aven search --workspace <name> -A "<terms>"` for another workspace. If a match fits, ask
+    "Start <title>?" and run `tw-start <ref>` on approval; it sets the task active and starts the
+    timer. Otherwise ask "Create a task?".
 
 # Response Style
 
@@ -13,7 +22,7 @@ You must find the active task or start a task in aven, which covers user request
 -   Use bullet points and headers
 -   Avoid long prose paragraphs
 -   Keep responses structured and scannable
--   Never use emoji
+-   Never use emoji or em dashes
 
 ## Tone
 
