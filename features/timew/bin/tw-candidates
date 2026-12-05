@@ -10,8 +10,9 @@
   tw-candidates todo     grouped by workspace, one table per workspace, without
                          tasks held back by an unfinished dependency and without
                          urgent tasks, which have their own table
-  tw-candidates period   tasks with time today, this week's time rolled up by
-                         workspace and by project, and deleted tasks one by one
+  tw-candidates period   tasks with time today, epics in their own table, this
+                         week's and this month's time by workspace and project,
+                         and deleted tasks one by one
 
 Every document carries the task ref. Widths are measured in terminal columns,
 not characters: a CJK glyph takes two, so a plain len() produces tables wider
@@ -20,6 +21,7 @@ than their separators.
 Usage: tw-candidates <active|todo|period> [--db PATH]
 """
 
+import calendar
 import datetime as dt
 import json
 import os
@@ -31,6 +33,20 @@ from collections import defaultdict
 
 DB_DEFAULT = os.path.expanduser("~/.local/state/aven/db.sqlite")
 PRIORITY = {"urgent": 4, "high": 3, "medium": 2, "low": 1, "none": 0}
+MONTH_NAMES = (
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+)
 TITLE_COLUMNS = {"active": 30, "todo": 44, "period": 22}
 PROJECT_COLUMNS = 18
 WINDOWS = ("Today", "Week", "Month")
@@ -75,6 +91,11 @@ def fmt(sec):
     return f"{m}m" if m else "<1m"
 
 
+def bold(text):
+    """Bold a table cell unless it is empty."""
+    return f"**{text}**" if text else ""
+
+
 def parse_local(stamp):
     return (
         dt.datetime.fromisoformat(stamp.replace("Z", "+00:00"))
@@ -91,15 +112,43 @@ def spans():
     month_end = dt.datetime.combine(
         (today.replace(day=28) + dt.timedelta(days=4)).replace(day=1), dt.time()
     )
+    last_month_start = dt.datetime.combine(
+        (today.replace(day=1) - dt.timedelta(days=1)).replace(day=1), dt.time()
+    )
     return {
         "Today": (day_start, day_start + dt.timedelta(days=1)),
         "Week": (week_start, week_start + dt.timedelta(days=7)),
         "Month": (month_start, month_end),
+        "LastMonth": (last_month_start, month_start),
     }
 
 
+def calendar_lines(today):
+    """Current month as plain lines, with today's calendar week bold.
+
+    The week containing today shows its dates even when they belong to the
+    previous or next month, so the whole week is visible in one row.
+    """
+    weeks = calendar.Calendar(firstweekday=6).monthdatescalendar(today.year, today.month)
+    title = f"{MONTH_NAMES[today.month - 1]} {today.year}"
+    pad = max(0, (20 - len(title) + 1) // 2)
+    lines = [
+        " " * pad + title + " " * max(0, 20 - pad - len(title)),
+        "Su Mo Tu We Th Fr Sa",
+    ]
+    for week in weeks:
+        current = today in week
+        cells = [
+            f"{day.day:2d}" if current or day.month == today.month else "  "
+            for day in week
+        ]
+        line = " ".join(cells)
+        lines.append("**" + line + "**" if current else line)
+    return lines
+
+
 def recorded(ids):
-    """Per-task totals, last local date, and the current day/week/month shares.
+    """Per-task totals and the day, week, month, and last-month shares.
 
     Tags carry a display ref, and that string changes when a project prefix
     changes, when a task moves, or when a suffix grows to break a collision. The
@@ -107,7 +156,6 @@ def recorded(ids):
     """
     totals = defaultdict(float)
     shares = defaultdict(lambda: defaultdict(float))
-    last = {}
     window = spans()
     now = dt.datetime.now()
     for iv in json.loads(run(["timew", "export"])):
@@ -134,9 +182,7 @@ def recorded(ids):
                 overlap = (min(end, high) - max(start, low)).total_seconds()
                 if overlap > 0:
                     shares[key][name] += overlap
-        if key not in last or end.date() > last[key]:
-            last[key] = end.date()
-    return totals, shares, last
+    return totals, shares
 
 
 def tasks(db):
@@ -154,12 +200,30 @@ def tasks(db):
     return rows
 
 
+def active_epics(db):
+    """Epics in active status, for the active document's own table."""
+    conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    rows = conn.execute(
+        """
+        select t.id, t.title, t.status, t.priority, t.due_on, p.name, w.name
+        from tasks t
+        join projects p on p.id = t.project_id
+        join workspaces w on w.id = p.workspace_id
+        where t.deleted = 0 and t.is_epic = 1 and t.status = 'active'
+        order by w.name, p.name, t.title
+        """
+    ).fetchall()
+    conn.close()
+    return rows
+
+
 def period_tasks(db):
     """Every task on record, including epics and deleted tasks."""
     conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
     rows = conn.execute(
         """
-        select t.id, t.title, t.status, t.priority, t.due_on, p.name, w.name, t.deleted
+        select t.id, t.title, t.status, t.priority, t.due_on, p.name, w.name, t.deleted,
+               t.is_epic
         from tasks t
         join projects p on p.id = t.project_id
         join workspaces w on w.id = p.workspace_id
@@ -205,7 +269,7 @@ def render(headers, rows, right_from):
         print("| " + " | ".join(cell(c, i) for i, c in enumerate(row)) + " |")
 
 
-def active_doc(entries, totals, shares):
+def active_doc(entries, totals, shares, epics):
     print(f"# Active — {dt.date.today():%Y-%m-%d}\n")
     rows = [r for r in entries if r[2] == "active"]
     if rows:
@@ -226,6 +290,8 @@ def active_doc(entries, totals, shares):
         print("Nothing active.")
     print()
     urgent_doc(entries, totals, shares)
+    print()
+    epic_doc(epics)
 
 
 def urgent_doc(entries, totals, shares):
@@ -259,7 +325,25 @@ def urgent_doc(entries, totals, shares):
     )
 
 
-def todo_doc(entries, totals, last, held):
+def epic_doc(rows):
+    """Active epics without time columns, with room for longer titles."""
+    print("**Epics**\n")
+    if not rows:
+        print("No active epics.")
+        return
+    body = [
+        (
+            task_id,
+            workspace,
+            project,
+            clip(title, TITLE_COLUMNS["active"] * 2),
+        )
+        for task_id, title, _status, _priority, _due, project, workspace in rows
+    ]
+    render(("Id", "Workspace", "Project", "Title"), body, right_from=4)
+
+
+def todo_doc(entries, totals, held):
     rows = [r for r in entries if r[2] == "todo" and r[3] != "urgent" and r[0] not in held]
     print(f"# Todo — {dt.date.today():%Y-%m-%d}\n")
     if not rows:
@@ -277,74 +361,122 @@ def todo_doc(entries, totals, last, held):
                 clip(title, TITLE_COLUMNS["todo"]),
                 due or "",
                 fmt(totals.get(task_id, 0)),
-                last[task_id].isoformat() if task_id in last else "",
             )
         )
     for workspace in sorted(by_workspace):
         print(f"## {workspace}\n")
-        render(("Id", "Project", "Title", "Due", "Total", "Last"), by_workspace[workspace], right_from=4)
+        render(("Id", "Project", "Title", "Due", "Total"), by_workspace[workspace], right_from=4)
         print()
 
 
-def period_doc(entries, shares):
-    """Tasks with time today, the week by workspace and project, and deleted tasks."""
-    windows = spans()
-    week = (
-        f"{windows['Week'][0]:%Y-%m-%d} .. "
-        f"{windows['Week'][1] - dt.timedelta(days=1):%Y-%m-%d}"
-    )
-    print(f"# Period — {dt.date.today():%Y-%m-%d}\n")
+def today_table(rows, totals, shares):
+    """Table args for today rows; week, month, and total count time before today."""
+    rows.sort(key=lambda r: (r[6], r[5], -shares[r[0]]["Today"], r[1]))
+    body = []
+    for task_id, title, status, _priority, _due, project, workspace, _deleted, _epic in rows:
+        today = shares[task_id]["Today"]
+        cells = [
+            workspace,
+            clip(project, PROJECT_COLUMNS),
+            clip(title, TITLE_COLUMNS["period"]),
+            status,
+            fmt(today),
+            fmt(max(0.0, shares[task_id]["Week"] - today)),
+            fmt(max(0.0, shares[task_id]["Month"] - today)),
+            fmt(max(0.0, totals.get(task_id, 0) - today)),
+        ]
+        body.append(tuple(cells))
+    headers = ("Workspace", "Project", "Title", "Status", "Today", "Week", "Month", "Total")
+    return headers, body, 4
 
-    print("## Today\n")
-    rows = [r for r in entries if not r[7] and shares[r[0]]["Today"] > 0]
-    if not rows:
+
+def last_cell(seconds):
+    """Last month's time, or (new) when there is none."""
+    return fmt(seconds) if seconds > 0 else "(new)"
+
+
+def period_doc(entries, totals, shares):
+    """Tasks with time today, epics apart, week and month rollups, deleted tasks."""
+    today = dt.date.today()
+    weekday = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")[today.weekday()]
+    week_no = today.isocalendar().week
+    weeks_in_year = dt.date(today.year, 12, 28).isocalendar().week
+    print("# Period\n")
+    print(f"> Week : {week_no}/{weeks_in_year}")
+    print(f"> Today: {today:%Y-%m-%d} ({weekday})")
+    print(">")
+    for line in calendar_lines(today):
+        print(f"> {line}")
+    print()
+
+    print("## Today's running tasks\n")
+    tasks = [r for r in entries if not r[7] and not r[8] and shares[r[0]]["Today"] > 0]
+    if not tasks:
         print("Nothing recorded today.\n")
     else:
-        rows.sort(key=lambda r: (r[6], r[5], -shares[r[0]]["Today"], r[1]))
-        body = [
-            (
-                workspace,
-                clip(project, PROJECT_COLUMNS),
-                clip(title, TITLE_COLUMNS["period"]),
-                status,
-                fmt(shares[task_id]["Today"]),
-            )
-            for task_id, title, status, _priority, _due, project, workspace, _deleted in rows
-        ]
-        render(("Workspace", "Project", "Title", "Status", "Today"), body, right_from=4)
+        render(*today_table(tasks, totals, shares))
         print()
 
-    by_workspace = defaultdict(float)
-    by_project = defaultdict(float)
-    for task_id, _title, _status, _priority, _due, project, workspace, deleted in entries:
-        seconds = shares[task_id]["Week"]
-        if deleted or seconds <= 0:
+    by_workspace = defaultdict(lambda: defaultdict(float))
+    by_project = defaultdict(lambda: defaultdict(float))
+    last_workspace = defaultdict(float)
+    last_project = defaultdict(float)
+    for task_id, _title, _status, _priority, _due, project, workspace, deleted, _epic in entries:
+        if deleted:
             continue
-        by_workspace[workspace] += seconds
-        by_project[(workspace, project)] += seconds
+        for axis in ("Week", "Month"):
+            seconds = shares[task_id][axis]
+            if seconds <= 0:
+                continue
+            by_workspace[workspace][axis] += seconds
+            by_project[(workspace, project)][axis] += seconds
+        last = shares[task_id]["LastMonth"]
+        if last > 0:
+            last_workspace[workspace] += last
+            last_project[(workspace, project)] += last
 
-    print(f"## This week by workspace — {week}\n")
+    print("## WS & Proj\n")
     if not by_workspace:
-        print("Nothing recorded this week.\n")
+        print("Nothing recorded this week or month.\n")
     else:
-        rows = [
-            (ws, fmt(sec))
-            for ws, sec in sorted(by_workspace.items(), key=lambda item: (-item[1], item[0]))
-        ]
-        render(("Workspace", "Week"), rows, right_from=1)
-        print()
-
-    print(f"## This week by project — {week}\n")
-    if not by_project:
-        print("Nothing recorded this week.\n")
-    else:
-        rows = [
-            (ws, clip(project, PROJECT_COLUMNS), fmt(sec))
-            for (ws, project), sec in sorted(
-                by_project.items(), key=lambda item: (item[0][0], -item[1], item[0][1])
+        rows = []
+        groups = sorted(
+            by_workspace.items(),
+            key=lambda item: (-item[1]["Week"], -item[1]["Month"], item[0]),
+        )
+        for position, (workspace, values) in enumerate(groups):
+            rows.append(
+                (
+                    workspace,
+                    "",
+                    bold(fmt(values["Week"])),
+                    bold(fmt(values["Month"])),
+                    bold(last_cell(last_workspace.get(workspace, 0))),
+                )
             )
-        ]
-        render(("Workspace", "Project", "Week"), rows, right_from=2)
+            projects = [
+                (key[1], value)
+                for key, value in by_project.items()
+                if key[0] == workspace
+            ]
+            projects.sort(key=lambda item: (-item[1]["Week"], -item[1]["Month"], item[0]))
+            for project, value in projects:
+                rows.append(
+                    (
+                        "",
+                        clip(project, PROJECT_COLUMNS),
+                        fmt(value["Week"]),
+                        fmt(value["Month"]),
+                        last_cell(last_project.get((workspace, project), 0)),
+                    )
+                )
+            if position < len(groups) - 1:
+                rows.append((".", "", "", "", ""))
+        render(
+            ("Workspace", "Project", "Week", "Month", "Last month"),
+            rows,
+            right_from=2,
+        )
         print()
 
     print("## Deleted\n")
@@ -360,7 +492,7 @@ def period_doc(entries, shares):
                 clip(title, TITLE_COLUMNS["period"]),
                 fmt(shares[task_id]["Week"]),
             )
-            for task_id, title, _status, _priority, _due, project, workspace, _deleted in rows
+            for task_id, title, _status, _priority, _due, project, workspace, _deleted, _epic in rows
         ]
         render(("Workspace", "Project", "Title", "Week"), body, right_from=3)
         print()
@@ -391,13 +523,13 @@ def main():
         sys.exit(f"database not found: {db}")
 
     entries = period_tasks(db) if mode == "period" else tasks(db)
-    totals, shares, last = recorded({row[0] for row in entries})
+    totals, shares = recorded({row[0] for row in entries})
     if mode == "active":
-        active_doc(entries, totals, shares)
+        active_doc(entries, totals, shares, active_epics(db))
     elif mode == "todo":
-        todo_doc(entries, totals, last, blocked(db))
+        todo_doc(entries, totals, blocked(db))
     else:
-        period_doc(entries, shares)
+        period_doc(entries, totals, shares)
 
 
 if __name__ == "__main__":

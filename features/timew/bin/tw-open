@@ -140,7 +140,7 @@ cache="${XDG_CACHE_HOME:-$HOME/.cache}/aven/focus"
 mkdir -p "$cache"
 
 # Two columns:
-#   active | period report (today + week, meant for notes)
+#   active | period report (today + week/month, meant for notes)
 #   todo   |
 # The active document holds the active and the urgent table, so its window is
 # sized to the document's display height and todo takes the rest of the column.

@@ -159,19 +159,22 @@ tw-open --refresh
 ```sh
 tw-candidates active   # 지금 하는 일
 tw-candidates todo     # 할 일
-tw-candidates period   # 오늘 기록과 이번 주 합계, 삭제한 태스크
+tw-candidates period   # 오늘 기록과 주·월 합계, 삭제한 태스크
 ```
 
 | 모드 | 내용 |
 | --- | --- |
-| `active` | 표 두 개. Active는 active 상태, Urgent는 우선순위 urgent이면서 Active에 없는 태스크다. 둘 다 Id · Workspace · Project · Title · Today · Week · Month · Total이고, Urgent에만 Status가 붙는다 |
-| `todo` | 워크스페이스마다 `##`. Id · Project · Title · Due · Total · Last. blocked와 urgent 태스크는 뺀다 |
-| `period` | `## Today`, `## This week by workspace`, `## This week by project`, `## Deleted` 네 구획. Today는 Workspace · Project · Title · Status · Today, 주 합계는 Week 한 열, Deleted는 삭제한 태스크를 하나씩 (Workspace · Project · Title · Week) |
+| `active` | 표 세 개. Active는 active 상태, Urgent는 우선순위 urgent이면서 Active에 없는 태스크, Epics는 active 상태의 epic이다. Active·Urgent는 Id · Workspace · Project · Title · Today · Week · Month · Total이고, Urgent에만 Status가 붙는다. Epics에는 시간 열이 없고 Title은 60칸이다 |
+| `todo` | 워크스페이스마다 `##`. Id · Project · Title · Due · Total. blocked와 urgent 태스크는 뺀다 |
+| `period` | 맨 위 인용 안에 `> Week : n/N`, 오늘 날짜, 이번 달 달력(오늘 행은 이전·다음 달 날짜까지 포함하고 굵게). Today 표는 Workspace · Project · Title · Status · Today · Week · Month · Total이고 Week · Month · Total은 오늘 이전 누적. WS & Proj는 워크스페이스 합계 행(Project 비움, 시간 굵게) 아래 프로젝트 행, 워크스페이스 사이에 `.` 구분 행, Week · Month · Last month, 지난달 기록이 없으면 `(new)`. epic은 표에 나오지 않고 이 합계에만 들어간다. Deleted는 Workspace · Project · Title · Week |
 
 `Urgent` 표는 우선순위가 `urgent`인 태스크를 모으되 Active 표에 이미 나온 태스크는 뺀다. 끝난
 태스크(`done`, `canceled`)도 빼고, 그래서 Status 열이 하나 더 붙는다. 정렬은 워크스페이스 →
 프로젝트 → 마감일 → 제목이다. Active 표는 그대로 두고, Todo 표에서도 urgent 태스크를 뺀다. 같은
 줄을 두 번 읽지 않게 하려는 것이다.
+
+`**Epics**` 표는 active 상태의 epic만 모아 Id · Workspace · Project · Title로 보여 준다. 시간 열이
+없고 Title은 다른 표의 두 배인 60칸이다.
 
 `Todo` 표는 blocked 태스크와 urgent 태스크를 빼고 보여 준다. blocked는 `aven list --blocked`와 같은
 규칙이다. 의존 대상이 `done`이나 `canceled`가 되거나 삭제되면 그때부터 다시 나온다. Active와 Urgent
@@ -188,38 +191,56 @@ tw-candidates period   # 오늘 기록과 이번 주 합계, 삭제한 태스크
 
 | Id               | Workspace | Project         | Title                | Status | Today | Week | Month | Total |
 |------------------|-----------|-----------------|----------------------|--------|------:|-----:|------:|------:|
-| S5551ND4KQGAD5BX | systems   | task-management | Triage current tasks | todo   |       |      |       |       |
+| S5551ND4KQGAD5BX | systems   | task            | Triage current tasks | todo   |       |      |       |       |
+
+**Epics**
+
+| Id               | Workspace | Project         | Title                      |
+|------------------|-----------|-----------------|----------------------------|
+| M9KVPTWK8NWWT9MS | business  | reservation-app | 계약 성사를 위한 초기 작업 |
 ```
 
-`period`는 상태를 가리지 않는다. active·todo 태스크도, 이미 끝났거나 보류된 태스크도 오늘 기록이
-있으면 Today 표에 들어간다. 이번 주 합계는 워크스페이스별·프로젝트별 두 표로 나오고, epic도 합계에
-들어간다. 삭제한 태스크는 합계에서 빼고 `## Deleted`에 하나씩 나열한다.
+`period`는 상태를 가리지 않는다. 맨 위 인용 안에 ISO 주차, 오늘 날짜, 이번 달 달력을 보여 주고
+달력에서 오늘이 있는 행의 날짜를 굵게 표시한다. 그 행은 이전·다음 달 날짜도 함께 보여 주어 한 주가
+모두 보인다. Today 표의 Today는 오늘 기록, Week · Month · Total은 오늘을 빼고 그 이전까지 누적된
+시간이다. epic은 Today 표에 나오지 않고 `## WS & Proj` 합계에만 들어간다. `## WS & Proj`는
+워크스페이스마다 Project를 비운 굵은 합계 행을 두고 그 아래에 프로젝트 행을 두며, 워크스페이스 사이에는
+`.` 구분 행을 둔다. Week · Month · Last month를 보여 주고, Last month는 지난달 기록이며 기록이 없으면
+`(new)`다. 워크스페이스와 프로젝트 모두 주 시간 → 월 시간 내림차순이다. 주(월~일)가 월 경계를 걸치면
+Week가 Month보다 클 수 있다. 삭제한 태스크는 합계에서 빼고 `## Deleted`에 하나씩 나열한다.
 
 ```text
-# Period — 2026-12-05
+# Period
 
-## Today
+> Week : 49/53
+> Today: 2026-12-05 (Sat)
+>
+>     December 2026
+> Su Mo Tu We Th Fr Sa
+> **29 30  1  2  3  4  5**
+>  6  7  8  9 10 11 12
+> 13 14 15 16 17 18 19
+> 20 21 22 23 24 25 26
+> 27 28 29 30 31
 
-| Workspace | Project       | Title                  | Status | Today |
-|-----------|---------------|------------------------|--------|------:|
-| personal  | misc          | clear all my browser … | done   |    5m |
-| study     | backjoon-algo | Algorithm study: Baaa… | todo   |    5m |
+## Today's running tasks
 
-## This week by workspace — 2026-11-30 .. 2026-12-06
+| Workspace | Project | Title                  | Status | Today | Week | Month | Total |
+|-----------|---------|------------------------|--------|------:|-----:|------:|------:|
+| personal  | misc    | clear all my browser … | done   |    5m |      |       |       |
 
-| Workspace |   Week |
-|-----------|-------:|
-| systems   | 2h 00m |
-| personal  |     5m |
-| study     |     5m |
+## WS & Proj
 
-## This week by project — 2026-11-30 .. 2026-12-06
-
-| Workspace | Project         |   Week |
-|-----------|-----------------|-------:|
-| personal  | misc            |     5m |
-| study     | backjoon-algo   |     5m |
-| systems   | task-management | 2h 00m |
+| Workspace | Project       |       Week |  Month | Last month |
+|-----------|---------------|-----------:|-------:|-----------:|
+| systems   |               | **2h 00m** |        | **2h 00m** |
+|           | task          |     2h 00m |        |     2h 00m |
+| .         |               |            |        |            |
+| personal  |               |     **5m** | **5m** |  **(new)** |
+|           | misc          |         5m |     5m |      (new) |
+| .         |               |            |        |            |
+| study     |               |     **5m** | **5m** |  **(new)** |
+|           | backjoon-algo |         5m |     5m |      (new) |
 
 ## Deleted
 
@@ -231,9 +252,9 @@ tw-candidates period   # 오늘 기록과 이번 주 합계, 삭제한 태스크
 | 항목 | 내용 |
 | --- | --- |
 | Id | aven task id. Id 열이 있는 표는 맨 왼쪽에 둔다 (active · urgent · todo) |
-| 정렬 | 워크스페이스 → 프로젝트 → (urgent는 마감일, todo는 마감일 → 우선순위), period는 워크스페이스 → 프로젝트 → 시간, 주 합계는 시간 내림차순 |
-| Title | active·urgent 30칸, todo 44칸, period 22칸 |
-| `legacy` | 기간 합계에서 빠진다. Total에만 들어간다 |
+| 정렬 | 워크스페이스 → 프로젝트 → (urgent는 마감일, todo는 마감일 → 우선순위), period Today는 워크스페이스 → 프로젝트 → 오늘 시간, WS & Proj는 주 시간 → 월 시간 내림차순 |
+| Title | active·urgent 30칸, active epic 60칸, todo 44칸, period 22칸 |
+| `legacy` | 오늘·주·월 합계에서 빠진다. Total 열에만 들어간다 |
 
 열 너비와 제목 자르기는 글자 수가 아니라 터미널 칸으로 센다. 한글·한자 글리프는 두 칸을 차지하므로,
 `len()`으로 맞추면 표가 구분선보다 넓어진다. 리포트(80칸)와 후보 화면(30·44·22칸)이 같은 규칙을 쓴다.
