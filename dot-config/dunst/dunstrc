@@ -32,3 +32,18 @@ frame_color = "#00215E"
 background = "#B42222"
 foreground = "#ffffff"
 frame_color = "#B42222"
+
+# features/battery의 battery-notify가 보내는 알림. 30%는 노랑, 10%·5%는 빨강.
+[battery-low]
+appname = battery
+msg_urgency = low
+background = "#E5B300"
+foreground = "#00215E"
+frame_color = "#E5B300"
+
+[battery-critical]
+appname = battery
+msg_urgency = critical
+background = "#B42222"
+foreground = "#ffffff"
+frame_color = "#B42222"
