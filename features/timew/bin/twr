@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Print the task being tracked right now.
+#
+#   twr              the aven task id, or "no running task"
+#   twr --context    the task as aven sees it: title, description, notes
+#
+# The first timew tag is the aven task id. aven resolves refs only inside the
+# active workspace, so --context reads the task's workspace key from the aven
+# database and passes it along. A legacy tag carries a display ref instead of an
+# id; the id prefix is used in that case, as in tw-title.
+set -euo pipefail
+
+case "${1:-}" in
+    "") mode=id ;;
+    --context) mode=context ;;
+    *)
+        echo "usage: twr [--context]" >&2
+        exit 2
+        ;;
+esac
+
+if [ "$(timew get dom.active 2>/dev/null)" != "1" ]; then
+    echo "no running task"
+    exit 0
+fi
+
+tag=$(timew get dom.active.tags.1 2>/dev/null || true)
+if [ -z "$tag" ]; then
+    echo "no running task"
+    exit 0
+fi
+
+if [ "$mode" = id ]; then
+    printf '%s\n' "$tag"
+    exit 0
+fi
+
+db="${AVEN_DB:-${XDG_STATE_HOME:-$HOME/.local/state}/aven/db.sqlite}"
+suffix=${tag##*-}
+workspace=""
+if [ -f "$db" ] && command -v sqlite3 >/dev/null 2>&1 && [[ $suffix =~ ^[A-Z0-9]{4,16}$ ]]; then
+    workspace=$(sqlite3 -readonly "$db" \
+        "select w.key from tasks t
+           join projects p on p.id = t.project_id
+           join workspaces w on w.id = p.workspace_id
+          where t.id like '$suffix%';" 2>/dev/null || true)
+    # An id prefix is short, so it can match tasks in more than one workspace.
+    if [ "$(printf '%s\n' "$workspace" | grep -c .)" != "1" ]; then
+        workspace=""
+    fi
+fi
+
+if [ -z "$workspace" ]; then
+    echo "twr: '$tag' matches no single task in the aven database" >&2
+    exit 1
+fi
+
+aven=$(command -v aven || echo "$HOME/.local/bin/aven")
+exec "$aven" --workspace "$workspace" context "$tag"

@@ -51,6 +51,7 @@ Then, in the aven TUI:
 From a shell:
 
     twn                 open the running task in aven
+    twr                 the running task id, or "no running task"
     tw-report           today, this week, this month, all time
     tw-candidates todo  the todo list
 EOF

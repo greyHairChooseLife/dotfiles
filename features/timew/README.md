@@ -276,18 +276,24 @@ remove 10m from 윤우 생일 (12월 3일) — 차표 끊고 보영씨한테 전
 apply? [y/N] y
 ```
 
-## tw / twn
+## tw / twn / twr
 
 ```sh
 tw EJBH           # ref suffix
 tw MISC-EJBH      # display ref
 tw EJBH3DANWF9X9KRZ   # full task id
 twn               # the task being tracked right now
+twr               # the id being tracked right now, or "no running task"
+twr --context     # the same task with title, description, and notes
 ```
 
 `tw`는 지정한 태스크를 aven으로 연다. 셸에서 부르는 것이라 새 pane이나 창을 만들지 않고 **지금 터미널**
 에서 aven이 뜬다(`tw-open --inline`). `twn`도 같은 방식으로 돌고 있는 태스크를 연다. 둘 다
 `dot-config/zsh.sub/timew.sh`에 있다.
+
+`twr`은 열지 않고 돌고 있는 태스크 id만 출력한다. 구간이 없으면 `no running task`를 낸다.
+`twr --context`는 워크스페이스 키를 aven DB에서 찾아 `aven context`로 제목 · 설명 · 노트를 낸다.
+`bin/twr`이다.
 
 `tw-start <ref|suffix|id>`는 키바인딩과 같은 일을 셸에서 한다. 태스크를 active로 바꾸고 그 id로 타이머를
 시작하며, 같은 태스크가 돌고 있으면 멈춘다. suspend 보고서의 `resume:` 줄이 이 명령이다.
@@ -394,6 +400,7 @@ aven-backup restore ~/.local/share/aven-backups/daily/timew-<stamp>.tar.gz
 | `bin/tw-candidates` | 후보 문서 (active · todo · period) |
 | `bin/tw-fix-prompt` | 조정값을 묻는 tw-fix 앞단 |
 | `bin/tw-title` | ref → 제목 조회 (알림에서 사용) |
+| `bin/twr` | 돌고 있는 태스크 id, `--context`면 전체 태스크 |
 | `bin/tw-report-open` | 리포트를 새 창의 markdown 버퍼로 열기 |
 | `bin/tw-legacy-import` | 이관된 누적 시간을 구간으로 지어내기 |
 | `install.sh`, `uninstall.sh` | 설치와 제거 |

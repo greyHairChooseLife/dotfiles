@@ -2,7 +2,7 @@
 
 # A stale alias would make the function definition a parse error, and zsh would
 # refuse to load the rest of this file.
-unalias tw twn 2>/dev/null
+unalias tw twn twr 2>/dev/null
 
 # Open the task being tracked right now in this terminal, or the candidate
 # screen when nothing is running.
