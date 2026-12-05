@@ -132,13 +132,13 @@ apply? [y/N]
 ```text
 +------------------------+---------------------------+
 | active + urgent        |                           |
-+------------------------+  period (week + month)    |
++------------------------+  period (today + week)    |
 | todo                   |                           |
 +------------------------+---------------------------+
 ```
 
-왼쪽 열이 55%다. window 세 개이고, 오른쪽 period 창은 두 구획을 한 버퍼에 담는다. 세 버퍼 모두 수정할
-수 있다. 다만 active · todo는 열 때마다 다시 만들어지므로 거기 적은 글은 다음에 사라진다.
+왼쪽 열이 55%다. window 세 개이고, 오른쪽 period 창은 세 표와 Deleted 목록을 한 버퍼에 담는다.
+세 버퍼 모두 수정할 수 있다. 다만 active · todo는 열 때마다 다시 만들어지므로 거기 적은 글은 다음에 사라진다.
 
 두 window의 높이는 글 내용으로 정한다. active 창은 문서(active 표 + urgent 표)가 차지하는 화면 줄
 수만큼 커지고, 남는 높이를 todo가 쓴다. todo에도 최소 8줄은 남긴다. 감싸진 줄과
@@ -159,14 +159,14 @@ tw-open --refresh
 ```sh
 tw-candidates active   # 지금 하는 일
 tw-candidates todo     # 할 일
-tw-candidates period   # 이번 주와 이번 달에 기록이 있는 모든 태스크
+tw-candidates period   # 오늘 기록과 이번 주 합계, 삭제한 태스크
 ```
 
 | 모드 | 내용 |
 | --- | --- |
 | `active` | 표 두 개. Active는 active 상태, Urgent는 우선순위 urgent이면서 Active에 없는 태스크다. 둘 다 Id · Workspace · Project · Title · Today · Week · Month · Total이고, Urgent에만 Status가 붙는다 |
 | `todo` | 워크스페이스마다 `##`. Id · Project · Title · Due · Total · Last. blocked와 urgent 태스크는 뺀다 |
-| `period` | `## This week`과 `## This month` 두 구획. Project · Title · Status · Today · Week · Month · Total |
+| `period` | `## Today`, `## This week by workspace`, `## This week by project`, `## Deleted` 네 구획. Today는 Workspace · Project · Title · Status · Today, 주 합계는 Week 한 열, Deleted는 삭제한 태스크를 하나씩 (Workspace · Project · Title · Week) |
 
 `Urgent` 표는 우선순위가 `urgent`인 태스크를 모으되 Active 표에 이미 나온 태스크는 뺀다. 끝난
 태스크(`done`, `canceled`)도 빼고, 그래서 Status 열이 하나 더 붙는다. 정렬은 워크스페이스 →
@@ -191,26 +191,47 @@ tw-candidates period   # 이번 주와 이번 달에 기록이 있는 모든 태
 | S5551ND4KQGAD5BX | systems   | task-management | Triage current tasks | todo   |       |      |       |       |
 ```
 
-`period`는 상태를 가리지 않는다. active·todo 태스크도, 이미 끝났거나 보류된 태스크도 그 기간에 기록이
-있으면 들어간다. 각 구획은 그 기간의 시간 내림차순이라 "이번 주에 어디로 갔나"를 바로 본다.
+`period`는 상태를 가리지 않는다. active·todo 태스크도, 이미 끝났거나 보류된 태스크도 오늘 기록이
+있으면 Today 표에 들어간다. 이번 주 합계는 워크스페이스별·프로젝트별 두 표로 나오고, epic도 합계에
+들어간다. 삭제한 태스크는 합계에서 빼고 `## Deleted`에 하나씩 나열한다.
 
 ```text
-# Period — 2026-12-02
+# Period — 2026-12-05
 
-## This week — 2026-11-30 .. 2026-12-06
+## Today
 
-| Project           | Title                  | Status | Today |   Week |  Month |  Total |
-|-------------------|------------------------|--------|------:|-------:|-------:|-------:|
-| sfkc              | synchronize bank acco… | done   |    5m | 2h 00m | 2h 00m | 2h 00m |
-| misc              | clear all my browser … | done   |       | 1h 30m | 1h 30m | 1h 30m |
+| Workspace | Project       | Title                  | Status | Today |
+|-----------|---------------|------------------------|--------|------:|
+| personal  | misc          | clear all my browser … | done   |    5m |
+| study     | backjoon-algo | Algorithm study: Baaa… | todo   |    5m |
 
-## This month — 2026-12
+## This week by workspace — 2026-11-30 .. 2026-12-06
+
+| Workspace |   Week |
+|-----------|-------:|
+| systems   | 2h 00m |
+| personal  |     5m |
+| study     |     5m |
+
+## This week by project — 2026-11-30 .. 2026-12-06
+
+| Workspace | Project         |   Week |
+|-----------|-----------------|-------:|
+| personal  | misc            |     5m |
+| study     | backjoon-algo   |     5m |
+| systems   | task-management | 2h 00m |
+
+## Deleted
+
+| Workspace     | Project   | Title                 | Week |
+|---------------|-----------|-----------------------|-----:|
+| side-projects | hackathon | KR opensource contest |  15m |
 ```
 
 | 항목 | 내용 |
 | --- | --- |
 | Id | aven task id. Id 열이 있는 표는 맨 왼쪽에 둔다 (active · urgent · todo) |
-| 정렬 | 워크스페이스 → 프로젝트 → (urgent는 마감일, todo는 마감일 → 우선순위), period는 기간 시간 |
+| 정렬 | 워크스페이스 → 프로젝트 → (urgent는 마감일, todo는 마감일 → 우선순위), period는 워크스페이스 → 프로젝트 → 시간, 주 합계는 시간 내림차순 |
 | Title | active·urgent 30칸, todo 44칸, period 22칸 |
 | `legacy` | 기간 합계에서 빠진다. Total에만 들어간다 |
 
