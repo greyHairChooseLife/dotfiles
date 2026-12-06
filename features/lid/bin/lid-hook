@@ -3,7 +3,7 @@
 # /usr/lib/systemd/system-sleep/50-lid).
 #
 #   pre   pause active aven tasks and prepend a markdown report to $CURRENT_TASKS
-#   post  open (or reuse) a floating alacritty window running nvim on $CURRENT_TASKS
+#   post  open (or reuse) a floating ghostty window running nvim on $CURRENT_TASKS
 #
 # Runs as the desktop user, not root. LID_HOOK_DRY=1 prints the report without
 # stopping tasks and without touching $CURRENT_TASKS.
@@ -13,9 +13,18 @@ set -u
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
 export DISPLAY="${DISPLAY:-:0}"
 export XAUTHORITY="${XAUTHORITY:-$HOME/.Xauthority}"
+# ghostty is a GTK app: without the session bus it opens a window and then
+# exits a few seconds later. The sleep hook env does not carry this variable.
+: "${XDG_RUNTIME_DIR:=/run/user/$(id -u)}"
+export XDG_RUNTIME_DIR
+: "${DBUS_SESSION_BUS_ADDRESS:=unix:path=$XDG_RUNTIME_DIR/bus}"
+export DBUS_SESSION_BUS_ADDRESS
 
 CURRENT_TASKS="${CURRENT_TASKS:-$HOME/Documents/TODO.md}"
-SOCK="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/lid-tasks.nvim"
+SOCK="$XDG_RUNTIME_DIR/lid-tasks.nvim"
+# Ghostty requires a dotted GIO application id. This is the X11 WM_CLASS class
+# that the i3 rule in dot-config/i3/config sits on.
+LID_CLASS="org.dotfiles.lid-tasks"
 
 AVEN=("$HOME/.local/bin/aven")
 AVEN_DB="${AVEN_DB:-${XDG_STATE_HOME:-$HOME/.local/state}/aven/db.sqlite}"
@@ -130,7 +139,7 @@ pre() {
 
 win_id() {
     timeout 5 i3-msg -t get_tree 2>/dev/null \
-        | jq -r '.. | objects | select((.window_properties.class? // "") == "lid-tasks") | .window' 2>/dev/null \
+        | jq -r --arg c "$LID_CLASS" '.. | objects | select((.window_properties.class? // "") == $c) | .window' 2>/dev/null \
         | head -1
 }
 
@@ -160,7 +169,8 @@ post() {
     fi
 
     rm -f "$SOCK"
-    setsid alacritty --class lid-tasks,lid-tasks -e \
+    # Skip single-instance so it cannot join a running terminal.
+    setsid ghostty --class="$LID_CLASS" --gtk-single-instance=false -e \
         nvim --listen "$SOCK" "$CURRENT_TASKS" >/dev/null 2>&1 &
 
     # i3 restores the pre-suspend focus when the thaw finishes, so a newly

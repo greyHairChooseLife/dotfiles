@@ -4,7 +4,7 @@
 resume 후에는 화면이 준비되면 그 파일을 floating 창으로 띄운다.
 
 -   보고서 대상 파일: `CURRENT_TASKS` (`dot-config/zsh.sub/etc_env.sh`)
--   창 크기/배치: `dot-config/i3/config`의 `for_window [class="lid-tasks"]`
+-   창 크기/배치: `dot-config/i3/config`의 `for_window [class="org.dotfiles.lid-tasks"]`
 
 ## 구조
 
