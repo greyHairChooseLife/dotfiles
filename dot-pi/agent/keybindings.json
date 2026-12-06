@@ -6,6 +6,8 @@
   "tui.editor.cursorDown": ["down", "alt+n"],
   "tui.select.up": ["up", "ctrl+k"],
   "tui.select.down": ["down", "ctrl+j"],
-  "app.model.cycleForward": [],
-  "app.model.select": []
+  "app.model.cycleForward": ["alt+]"],
+  "app.model.cycleBackward": ["alt+["],
+  "app.model.select": [],
+  "app.thinking.cycle": [ "shift+tab" ]
 }
