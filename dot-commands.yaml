@@ -133,6 +133,10 @@ misc:
       cmd: |
         rg -C 5 "pattern" /path/to/file
       note: "Variations: -B N (before), -A N (after), -C N (both)"
+    - desc: "rg: search when it's very long line"
+      cmd: |
+        rg "pattern" | fold -w <integer> | rg "pattern"
+      note: "Output will be spread multiple lines of <integer>."
     - desc: "rg: invert match (exclude pattern)"
       cmd: |
         rg -v "^test" file.txt
