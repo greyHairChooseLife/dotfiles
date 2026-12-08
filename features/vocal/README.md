@@ -3,11 +3,18 @@
 음성을 녹음해 텍스트로 옮긴다. `vocal`로 녹음을 시작하고, 다시 실행하면 녹음을 마치고 전사한다.
 `vocal cancel`은 진행 중인 녹음/전사를 취소한다.
 
--   `bin/vocal`: 진입점 (zsh). 녹음은 `parecord`(PulseAudio), 전사는 `libexec/python/`의 스크립트가 한다
--   `libexec/python/transcribe.py`: `faster-whisper`로 전사 (`MODE="local"`, 모델 경로 `~/whisper`)
--   `libexec/python/openai_uploader.py`: OpenAI API로 전사 (`MODE="api"`, `OPENAI_API_KEY` 필요)
+-   `bin/vocal`: 진입점 (zsh). 녹음은 `parecord`(PulseAudio), 전사는 CrispASR(Cohere Transcribe 2 Nano GGUF)
+-   `libexec/setup.sh`: 엔진 + 모델 다운로드 (최초 1회)
 
 i3에서 `$mod+i`(시작/완료), `$mod+Shift+i`(취소)로 호출한다.
+
+## 준비 (최초 1회)
+
+```sh
+# 엔진 + 모델 다운로드 (q8_0 약 504MB, 권장)
+~/.local/libexec/vocal/setup.sh
+# 더 작고 빠른 쪽을 원하면: ~/.local/libexec/vocal/setup.sh q4_k
+```
 
 ## 상태
 
@@ -24,31 +31,30 @@ i3에서 `$mod+i`(시작/완료), `$mod+Shift+i`(취소)로 호출한다.
 
 세션마다 wav 이름이 다르므로, 전사 중에 새 녹음을 시작해도 이전 작업이 새 파일을 지우지 않는다.
 
+## 설정
+
+`bin/vocal` 상단의 `VOCAL_LANG="ko"`, `VOCAL_MODE="clean"`에서 바꾼다.
+짧은 받아쓰기(4초 미만)는 자동 감지 오차가 크므로 언어를 명시하는 쪽이 낫다.
+`clean`은 추임새를 지운 받아쓰기용, `verbatim`은 그대로 옮긴다.
+`models/`에는 gguf를 하나만 둔다. quant를 바꾸려면 기존 파일을 지우고
+`setup.sh <quant>`를 다시 실행한다.
+
 ## 의존
 
 `parecord`(PulseAudio 또는 pipewire-pulse), `flock`(util-linux), `python3`, `notify-send`(dunst), `xclip`.
 
-`MODE="api"`: 전역 `python3`의 `requests` 패키지와 `OPENAI_API_KEY`.
+엔진은 C++ 바이너리라 Python venv가 필요 없다.
 
-`MODE="local"`: `faster-whisper`(CTranslate2). 전역 python을 건드리지 않도록 전용 venv
-`~/.venvs/transcribe`를 쓴다. `av>=19`는 faster-whisper 1.2.1을 깨므로 버전을 고정한다.
+## 이전 엔진
 
-```sh
-# 이미 ~/.venvs/transcribe가 있으면 첫 줄은 건너뛴다 (uv venv는 기존 venv에서 실패한다)
-uv venv --python 3.14 ~/.venvs/transcribe
-uv pip install --python ~/.venvs/transcribe/bin/python faster-whisper "av<19"
-```
-
-모델은 `MODEL_PATH`(기본 `~/whisper`)에 처음 한 번 받는다. `MODEL_LOCAL="base"`는 약 142 MB,
-8스레드 CPU에서 11초 오디오를 2초에 전사한다. `small`은 약 3-5배 느리고 메모리를 약 1.3 GB
-쓰므로 이 노트북(7.4 GiB)에서는 `base`가 기본이다. 한국어 정확도는 아직 비교하지 않았다.
+faster-whisper 로컬 전사와 OpenAI API 모드는 Nano 전환 때 제거했다.
+git history에서 복원할 수 있다 (`libexec/python/`, `MODE=`).
 
 ## 구조
 
 | 경로 | 역할 |
 | --- | --- |
 | `bin/vocal` | 녹음/전사/취소 진입점 |
-| `libexec/python/transcribe.py` | 로컬 `faster-whisper` 전사 |
-| `libexec/python/openai_uploader.py` | API 전사 |
+| `libexec/setup.sh` | 엔진/모델 다운로드 |
 | `install.sh` | `bin/*` → `~/.local/bin`, `libexec/*` → `~/.local/libexec/vocal` |
-| `uninstall.sh` | 링크 제거 |
+| `uninstall.sh` | 링크 제거 (다운로드한 엔진/모델은 유지) |

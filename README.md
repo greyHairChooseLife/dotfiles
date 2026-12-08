@@ -61,7 +61,7 @@ dotfiles/
 | `git-worktree` | worktree용 tmux 창 배치 |
 | `system-tuning` | CPU governor / TLP / EPP udev 규칙 |
 | `misc` | `txt2pdf`, 파일·docker 이미지 공유 |
-| `vocal` | 녹음 → 전사 (whisper 또는 OpenAI API) |
+| `vocal` | 녹음 → 전사 (Cohere Nano 로컬) |
 | `notif` | dunst 알림 히스토리를 rofi 목록으로 (`rofi-notif`) |
 | `menu` | rofi 모드 메뉴 단일 진입점 (`rofi-menu`) |
 | `study-english` | 사전 조회 (`dictionary`) + 학습 노트 생성 참고 구현 |

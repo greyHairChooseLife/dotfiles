@@ -1,27 +1,21 @@
 #!/bin/zsh
 
-# vocal: 녹음하고 전사한다.
+# vocal: 녹음하고 Cohere Transcribe 2 Nano(GGUF/CrispASR)로 전사한다.
 #   vocal          녹음 시작 / 다시 실행하면 녹음을 끝내고 전사
 #   vocal cancel   진행 중인 녹음이나 전사를 버린다
+#
+# 엔진 파일은 libexec/setup.sh로 내려받는다 (저장소에는 두지 않는다).
 
 set -u
 
-# 1. python helper 경로 (feature 설치 위치 기준)
-LIBEXEC="${DOTFILES_LIBEXEC:-$HOME/.local/libexec}"
-PYTHON_DIR="$LIBEXEC/vocal/python"
+# 1. 엔진 경로 (feature 설치 위치 기준)
+ENGINE_DIR="$HOME/.local/libexec/vocal"
+CRISPASR="$ENGINE_DIR/crispasr"
+MODEL_DIR="$ENGINE_DIR/models"
 
 # --- 설정 ---
-MODE="local" # "local" 또는 "api"로 설정
-
-# API 설정 (MODE="api"일 때)
-API_KEY="${OPENAI_API_KEY:-}"
-MODEL_API="whisper-1"
-
-# 로컬 설정 (MODE="local"일 때)
-MODEL_LOCAL="base"
-MODEL_PATH="$HOME/whisper"
-# faster-whisper는 전용 venv에 설치한다 (README 참고). 전역 python을 더럽히지 않는다.
-LOCAL_PYTHON="$HOME/.venvs/transcribe/bin/python"
+VOCAL_LANG="en" # 짧은 받아쓰기는 자동 감지 오차가 크므로 명시. en/ko 등 필요시 수정
+VOCAL_MODE="clean" # "clean"(받아쓰기용 정리) 또는 "verbatim"(추임새 유지)
 
 # --- 상태 ---
 # 상태는 프로세스 이름(pgrep)이 아니라 PID 파일로 관리한다.
@@ -89,6 +83,17 @@ notify_replace() {
     fi
 }
 
+# 모델 파일 하나를 고른다. models/에는 gguf를 하나만 둔다.
+resolve_model() {
+    local m
+    for m in "$MODEL_DIR"/cohere-transcribe-2-nano-*.gguf; do
+        [ -f "$m" ] || continue
+        print -r -- "$m"
+        return 0
+    done
+    return 1
+}
+
 # --- 취소 ---
 if [ "${1:-}" = "cancel" ]; then
     lock_state
@@ -107,8 +112,7 @@ if [ "${1:-}" = "cancel" ]; then
         wav=$(<"$TRANSCRIBE_FILE")
         print -r -- "$wav" > "$CANCEL_FILE"
         rm -f "$TRANSCRIBE_FILE"
-        pkill -f "vocal/python/openai_uploader.py" 2>/dev/null
-        pkill -f "vocal/python/transcribe.py" 2>/dev/null
+        pkill -f "libexec/vocal/crispasr" 2>/dev/null
         rm -f "$wav"
         notify_replace "$nid" "Recording cancelled" -h string:bgcolor:#f1502f -h string:fgcolor:#333342 -t 1500
     else
@@ -149,24 +153,19 @@ if pid=$(recorder_pid); then
         exit 1
     fi
 
-    case "$MODE" in
-    api)
-        if [ -z "$API_KEY" ]; then
-            notify_replace "$nid" "Error: OPENAI_API_KEY not set" -h string:bgcolor:#ffcc00 -h string:fgcolor:#004F4F -t 5000
-            rm -f "$wav" "$NOTIFY_FILE"
-            exit 1
-        fi
-        RESULT=$(python3 "$PYTHON_DIR/openai_uploader.py" "$API_KEY" "$wav" "$MODEL_API" "text" "0" "60" 2>"$LOG_FILE")
-        ;;
-    *)
-        if [ ! -x "$LOCAL_PYTHON" ]; then
-            notify_replace "$nid" "Error: local engine not installed" -h string:bgcolor:#ffcc00 -h string:fgcolor:#004F4F -t 5000
-            rm -f "$wav" "$NOTIFY_FILE"
-            exit 1
-        fi
-        RESULT=$("$LOCAL_PYTHON" "$PYTHON_DIR/transcribe.py" "$wav" "$MODEL_LOCAL" "$MODEL_PATH" 2>"$LOG_FILE")
-        ;;
-    esac
+    if [ ! -x "$CRISPASR" ]; then
+        notify_replace "$nid" "Error: engine missing, run vocal setup first" -h string:bgcolor:#ffcc00 -h string:fgcolor:#004F4F -t 5000
+        rm -f "$wav" "$NOTIFY_FILE"
+        exit 1
+    fi
+    MODEL_FILE=""
+    if ! MODEL_FILE=$(resolve_model); then
+        notify_replace "$nid" "Error: model missing, run vocal setup first" -h string:bgcolor:#ffcc00 -h string:fgcolor:#004F4F -t 5000
+        rm -f "$wav" "$NOTIFY_FILE"
+        exit 1
+    fi
+    # crispasr 상태 로그("crispasr: ...")는 stdout에 섞일 수 있어 걷어낸다
+    RESULT=$("$CRISPASR" -m "$MODEL_FILE" -f "$wav" -l "$VOCAL_LANG" --transcript-mode "$VOCAL_MODE" 2>"$LOG_FILE" | grep -v '^crispasr:')
 
     # cancel이 이미 알림을 띄웠다. 오류 알림을 겹쳐 띄우지 않는다.
     if [ -r "$CANCEL_FILE" ] && [ "$(<"$CANCEL_FILE")" = "$wav" ]; then
