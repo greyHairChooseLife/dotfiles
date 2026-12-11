@@ -86,7 +86,7 @@ alias jg='~/Documents/dev-wiki/notes/Project/krafton_jungle'
 
 alias mr='mise run'
 alias wifi='wifitui'
-alias volume='pulsemixer'
+alias volume='wiremix'
 
 # aven: `av` is the short alias, `tw <ref>` opens a task (dot-config/zsh.sub/timew.sh)
 alias av='aven'

@@ -64,9 +64,10 @@ PACMAN_PKGS=(
     noto-fonts
     noto-fonts-emoji
     npm
-    pulseaudio
-    pulseaudio-alsa
-    pulseaudio-bluetooth
+    pipewire
+    pipewire-pulse
+    pipewire-alsa
+    wireplumber
     ripgrep
     rofi
     sox
@@ -163,7 +164,7 @@ PACMAN_PKGS=(
     uv
     hurl
     mise
-    pulsemixer
+    wiremix
     ttyd
     cronie
     mpv
