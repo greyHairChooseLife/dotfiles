@@ -20,8 +20,8 @@ return {
                     "ruff_format",
                 },
                 bash = { "shfmt", stop_after_first = true },
-                sh = { "beautysh", "shfmt", stop_after_first = true },
-                zsh = { "beautysh", "shfmt", stop_after_first = true }, -- 일부 zsh 문법에는 대응하지 못한다.
+                sh = { "shfmt", stop_after_first = true },
+                zsh = { "shfmt", stop_after_first = true },
                 yaml = { "yamlfmt", "prettierd", "prettier", stop_after_first = true },
                 toml = { "taplo" },
                 c = { "clang-format" },

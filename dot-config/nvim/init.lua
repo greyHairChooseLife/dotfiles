@@ -3,6 +3,9 @@ vim.env.MAKEFILE_42 = "~/P/complete-42-school-chapters/Makefile"
 -- Global variables
 vim.g.mapleader = "\\" -- 리더 키 설정
 
+-- mason binaries on PATH without loading mason.nvim (mason is cmd-lazy)
+vim.env.PATH = vim.fn.stdpath("data") .. "/mason/bin" .. ":" .. vim.env.PATH
+
 -- nvim-treesitter parser install dir
 vim.opt.runtimepath:append(vim.fn.stdpath("data") .. "/site")
 
