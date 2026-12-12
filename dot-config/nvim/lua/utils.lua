@@ -516,7 +516,7 @@ M.highlight_text_temporarily = function(start_line, end_line, highlight_group, d
 
     -- Highlight the specified lines
     for i = start_line, end_line do
-        vim.highlight.range(0, ns_id, highlight_group, { i - 1, 0 }, { i - 1, -1 }, {})
+        vim.hl.range(0, ns_id, highlight_group, { i - 1, 0 }, { i - 1, -1 }, {})
     end
 
     -- Clear the highlight after the specified duration

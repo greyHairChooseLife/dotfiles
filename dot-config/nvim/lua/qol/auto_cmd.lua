@@ -116,7 +116,7 @@ vim.api.nvim_create_autocmd("BufReadPost", {
 -- highlight yanked area
 vim.api.nvim_create_autocmd("TextYankPost", {
     pattern = "*",
-    callback = function() vim.highlight.on_yank({ higroup = "Visual", timeout = 100 }) end,
+    callback = function() vim.hl.hl_op({ higroup = "Visual", timeout = 100 }) end,
 })
 
 vim.api.nvim_create_autocmd("BufWritePre", {
