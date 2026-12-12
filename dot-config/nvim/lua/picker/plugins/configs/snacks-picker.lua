@@ -249,8 +249,6 @@ local keymaps = {
         -- add the following keymap to your config
         -- ["<Esc>"] = { "close", mode = { "n", "i" } },
         ["/"] = "toggle_focus",
-        ["<C-n>"] = { "history_forward", mode = { "i", "n" } },
-        ["<C-p>"] = { "history_back", mode = { "i", "n" } },
         ["<C-w>"] = { "<c-s-w>", mode = { "i" }, expr = true, desc = "delete word" },
         ["<CR>"] = { "confirm", mode = { "n", "i" } },
         -- ["<Down>"] = { "list_down", mode = { "i", "n" } },
@@ -277,11 +275,10 @@ local keymaps = {
         ["<c-b>"] = { "list_scroll_up", mode = { "i", "n" } },
         ["<c-u>"] = "",
         ["<c-d>"] = "",
-        ["<c-n>"] = "",
-        ["<c-p>"] = "",
         ["<c-q>"] = { "qflist_all", mode = { "i", "n" } },
         ["<a-q>"] = { "qflist", mode = { "i", "n" } },
-        ["<c-s>"] = { "split_multi", mode = { "i", "n" } },
+        ["<c-x>"] = { "split_multi", mode = { "i", "n" } },
+        ["<c-s>"] = { "flash", mode = { "i", "n" } },
         ["<c-t>"] = { "tab_split_multi", mode = { "n", "i" } },
         ["<c-a-t>"] = { "select_to_tab_multi", mode = { "n", "i" } },
         ["<c-v>"] = { "vsplit_multi", mode = { "i", "n" } },
@@ -341,14 +338,13 @@ local keymaps = {
         ["<c-d>"] = "",
         ["<c-f>"] = "list_scroll_down",
         ["<c-b>"] = "list_scroll_up",
-        ["<c-n>"] = "",
-        ["<c-p>"] = "",
         ["<a-k>"] = "preview_scroll_up",
         ["<a-j>"] = "preview_scroll_down",
         ["<c-j>"] = "list_down",
         ["<c-k>"] = "list_up",
         ["<c-q>"] = "qflist",
-        ["<c-s>"] = "split_multi", -- MEMO: 이거 tmux랑 겹치네..
+        ["<c-x>"] = "split_multi",
+        ["<c-s>"] = "flash",
         ["<c-v>"] = "vsplit_multi",
         ["<c-t>"] = "tab_split_multi",
         ["<c-a-t>"] = "select_to_tab_multi",
@@ -437,15 +433,11 @@ end
 local actions = {
     flash = function(picker)
         require("flash").jump({
-            pattern = "^",
+            -- "." excludes padding empty lines below the last item
+            pattern = "^.",
             labels = "asdfghjklqwertyuiopzxcvbnm1234",
             label = {
                 after = { 0, 0 },
-                rainbow = {
-                    enabled = true,
-                    -- number between 1 and 9
-                    shade = 5,
-                },
             },
             search = {
                 mode = "search",

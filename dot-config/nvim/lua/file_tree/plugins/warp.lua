@@ -21,7 +21,7 @@ return {
             delete = { "dd" }, -- delete the file in the warp selection window
             move_up = { "<C-k>" }, -- move an item up in the warp selection window
             move_down = { "<C-j>" }, -- move an item down in the warp selection window
-            split_horizontal = { "<C-s>" }, -- horizontal split
+            split_horizontal = { "<C-x>" }, -- horizontal split
             split_vertical = { "<C-v>" }, -- vertical split
             show_help = { "g?" }, -- show the help menu
         },

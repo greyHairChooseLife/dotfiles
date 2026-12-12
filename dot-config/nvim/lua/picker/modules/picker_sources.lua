@@ -80,8 +80,15 @@ local files_from_last_commit = function(commit_hash, log_picker)
         win = {
             input = {
                 keys = {
-                    ["gq"] = { "quit_and_resume_log", mode = { "n", "i" } },
-                    ["<Esc>"] = { "quit_and_resume_log", mode = { "n", "i" } },
+                    ["gq"] = { "quit_and_resume_log", mode = { "n", "i" }, desc = "Git Log로 복귀" },
+                    ["<Esc>"] = { "quit_and_resume_log", mode = { "n", "i" }, desc = "Git Log로 복귀" },
+                },
+            },
+            preview = {
+                footer_keys = { "gq", "<Esc>" },
+                keys = {
+                    ["gq"] = { "quit_and_resume_log", desc = "Git Log로 복귀" },
+                    ["<Esc>"] = { "quit_and_resume_log", desc = "Git Log로 복귀" },
                 },
             },
         },
@@ -99,10 +106,19 @@ local log_actions = {
         vim.cmd("DiffviewOpen " .. args)
     end,
     rebase_interactively = function(picker)
-        local select = picker:current().commit
-        local args = select .. "^"
-        vim.cmd("GV")
-        vim.defer_fn(function() vim.cmd("Git rebase -i " .. args) end, 1)
+        local commit = picker:current().commit
+        picker:close()
+        vim.schedule(function() vim.cmd("Git rebase -i " .. commit .. "^") end)
+    end,
+    git_checkout_head = function(picker)
+        local cwd = picker:cwd()
+        local ref = vim.fn.system({ "git", "-C", cwd, "symbolic-ref", "--quiet", "--short", "HEAD" }):gsub("%s+", "")
+        if ref == "" then ref = "-" end -- detached인 경우 직전 체크아웃 위치로 복귀
+        picker:close()
+        Snacks.picker.util.cmd({ "git", "checkout", ref }, function()
+            Snacks.notify("Checkout " .. ref, { title = "Snacks Picker" })
+            vim.cmd.checktime()
+        end, { cwd = cwd })
     end,
 }
 local log_config = {
@@ -112,10 +128,21 @@ local log_config = {
     win = {
         input = {
             keys = {
-                ["<c-o>"] = { "open_picker_files_from_last_commit", mode = { "n", "i" } },
-                ["<c-t>"] = { "view_in_diffview", mode = { "n", "i" } },
-                ["<c-r>i"] = { "rebase_interactively", mode = { "n", "i" } },
-                ["<c-r><c-i>"] = { "rebase_interactively", mode = { "n", "i" } },
+                ["<c-o>"] = { "open_picker_files_from_last_commit", mode = { "n", "i" }, desc = "커밋 파일 목록" },
+                ["<c-t>"] = { "view_in_diffview", mode = { "n", "i" }, desc = "Diffview" },
+                ["<c-r>i"] = { "rebase_interactively", mode = { "n", "i" }, desc = "Rebase -i" },
+                ["<c-r><c-i>"] = { "rebase_interactively", mode = { "n", "i" }, desc = "Rebase -i" },
+                ["<c-r>h"] = { "git_checkout_head", mode = { "n", "i" }, desc = "Checkout HEAD" },
+            },
+        },
+        preview = {
+            footer_keys = { "<c-o>", "<c-t>", "<c-r>i", "<c-r><c-i>", "<c-r>h" },
+            keys = {
+                ["<c-o>"] = { "open_picker_files_from_last_commit", desc = "커밋 파일 목록" },
+                ["<c-t>"] = { "view_in_diffview", desc = "Diffview" },
+                ["<c-r>i"] = { "rebase_interactively", desc = "Rebase -i" },
+                ["<c-r><c-i>"] = { "rebase_interactively", desc = "Rebase -i" },
+                ["<c-r>h"] = { "git_checkout_head", desc = "Checkout HEAD" },
             },
         },
     },
@@ -142,8 +169,15 @@ M.git_stash = function()
         win = {
             input = {
                 keys = {
-                    ["<c-p>"] = { "stash_pop", mode = { "n", "i" } },
-                    ["<c-d>"] = { "stash_drop", mode = { "n", "i" } },
+                    ["<c-p>"] = { "stash_pop", mode = { "n", "i" }, desc = "Stash 적용" },
+                    ["<c-d>"] = { "stash_drop", mode = { "n", "i" }, desc = "Stash 제거" },
+                },
+            },
+            preview = {
+                footer_keys = { "<c-p>", "<c-d>" },
+                keys = {
+                    ["<c-p>"] = { "stash_pop", desc = "Stash 적용" },
+                    ["<c-d>"] = { "stash_drop", desc = "Stash 제거" },
                 },
             },
         },
@@ -210,7 +244,14 @@ M.buffers = function()
             input = {
                 keys = {
                     ["gq"] = { "close_and_stay", mode = { "n", "i" } },
-                    ["<c-d>"] = { "my_bufdelete", mode = { "n", "i" } },
+                    ["<c-d>"] = { "my_bufdelete", mode = { "n", "i" }, desc = "버퍼 삭제" },
+                    ["<c-x>"] = { "split_multi", mode = { "n", "i" }, desc = "수평 분할" },
+                },
+            },
+            preview = {
+                footer_keys = { "<c-d>" },
+                keys = {
+                    ["<c-d>"] = { "my_bufdelete", desc = "버퍼 삭제" },
                 },
             },
         },
@@ -255,7 +296,13 @@ M.qflist = function()
         win = {
             input = {
                 keys = {
-                    ["<c-d>"] = { "remove_select", mode = { "n", "i" } },
+                    ["<c-d>"] = { "remove_select", mode = { "n", "i" }, desc = "항목 제거" },
+                },
+            },
+            preview = {
+                footer_keys = { "<c-d>" },
+                keys = {
+                    ["<c-d>"] = { "remove_select", desc = "항목 제거" },
                 },
             },
         },
