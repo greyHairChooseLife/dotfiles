@@ -4,7 +4,7 @@ local opt = { buffer = true, silent = true }
 -- keymap
 map("t", "<esc>", [[<C-\><C-n>]], opt)
 -- NEW WINDOW & TAB
-map("t", "<A-s>", "<Cmd>rightbelow new<CR>", opt)
+map("t", "<A-x>", "<Cmd>rightbelow new<CR>", opt)
 map("t", "<A-v>", "<Cmd>vnew<CR>", opt)
 map("t", "<A-t>", NewTabWithPrompt, opt)
 map("t", "<A-r>", RenameCurrentTab, opt)

@@ -77,6 +77,7 @@ map("n", ",.R", default.resume)
 map("n", ",.H", function() default.help({ layout = { fullscreen = true } }) end)
 map("n", ",.h", function() default.man({ layout = "ivy" }) end)
 map("n", ",.N", function() default.pick({ source = "noice", layout = "full_dropdown" }) end)
+map("n", "<Space>s", default.snippets)
 map("n", ",.n", function() extra.markdown_headings() end)
 
 -- DEPRECATED:: 2025-11-03

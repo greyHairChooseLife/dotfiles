@@ -21,6 +21,20 @@ function ToggleVirtualText(opts)
     })
 end
 
+---@param names string[] 재시작할 LSP 클라이언트 이름 목록
+local function do_restart(names)
+    -- A stopped client is not revived by `vim.lsp.enable`. Detach it first,
+    -- then re-enable and re-attach so a fresh client is spawned.
+    vim.schedule(function()
+        vim.cmd("silent! edit!")
+        for _, name in ipairs(names) do
+            vim.lsp.enable(name, true)
+        end
+        vim.cmd("silent! edit!")
+    end)
+    print("Restarted: " .. table.concat(names, ", "))
+end
+
 function RestartLsp()
     local bufnr = vim.api.nvim_get_current_buf()
     local clients = vim.lsp.get_clients({ bufnr = bufnr })
@@ -35,16 +49,23 @@ function RestartLsp()
         vim.lsp.enable(client.name, false)
     end
 
-    -- A stopped client is not revived by `vim.lsp.enable`. Detach it first,
-    -- then re-enable and re-attach so a fresh client is spawned.
-    vim.schedule(function()
-        vim.cmd("silent! edit!")
-        for _, name in ipairs(names) do
-            vim.lsp.enable(name, true)
-        end
-        vim.cmd("silent! edit!")
-    end)
-    print("Restarted: " .. table.concat(names, ", "))
+    if vim.bo[bufnr].modified then
+        vim.ui.select({ "Save and restart", "Discard and restart", "Cancel" }, { prompt = "Unsaved changes:" }, function(choice)
+            if choice == "Save and restart" then
+                local ok, err = pcall(vim.cmd, "silent write")
+                if not ok then
+                    vim.notify("Save failed, restart cancelled: " .. tostring(err), vim.log.levels.ERROR)
+                    return
+                end
+                do_restart(names)
+            elseif choice == "Discard and restart" then
+                do_restart(names)
+            end
+        end)
+        return
+    end
+
+    do_restart(names)
 end
 
 function CopyDiagnosticsAtLine()

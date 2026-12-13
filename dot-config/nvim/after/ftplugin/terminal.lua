@@ -12,7 +12,7 @@ vim.opt_local.signcolumn = "no"
 vim.keymap.set("n", "gq", "<Cmd>q<CR>", { buffer = true }) -- 버퍼는 종료하지 않는다. (e)xit으로 종료할 수 있다.
 vim.keymap.set("n", "cc", [[i<C-u>]], { buffer = true })
 -- NEW WINDOW & TAB
-vim.keymap.set("t", "<A-s>", "<Cmd>rightbelow new<CR>", { buffer = true })
+vim.keymap.set("t", "<A-x>", "<Cmd>rightbelow new<CR>", { buffer = true })
 vim.keymap.set("t", "<A-v>", "<Cmd>vnew<CR>", { buffer = true })
 vim.keymap.set("t", "<A-t>", NewTabWithPrompt, { buffer = true })
 vim.keymap.set("t", "<A-r>", RenameCurrentTab, { buffer = true })

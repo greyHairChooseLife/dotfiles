@@ -51,7 +51,7 @@ map("v", "v", "<Esc>")
 map({ "n", "v" }, "Z", "<Cmd>Focus<CR>")
 map("v", ",<Space>", ":FocusHere<CR>", opt)
 map("n", ",<Space>", "<cmd>FocusClear<CR>", opt)
-map("n", "<Space><Space>", function()
+map("n", "<leader><leader>", function()
     vim.cmd("NoiceDismiss")
     BlinkCursorLine()
 end)
@@ -199,40 +199,36 @@ wk_map({
     },
 })
 
--- MEMO:: Run Command
+-- MEMO:: Run Buffer (overwrite right window)
 wk_map({
-    ["<leader>r"] = {
-        group = "  Run Command",
-        order = { "r", "R", "u", "x", "c", "a" },
-        ["u"] = {
-            function() RunBufferWithSh({ selected = true, underline = true }) end,
-            desc = "underline",
-            mode = "v",
-        },
+    ["<Space>r"] = {
+        group = "  Run Buffer",
+        order = { "r", "u" },
         ["r"] = {
             function()
                 local mode = vim.api.nvim_get_mode().mode
                 if mode == "n" then
-                    RunBufferWithSh()
+                    RunBufferToRight()
                 else
-                    RunBufferWithSh({ selected = true })
+                    RunBufferToRight({ selected = true })
                 end
             end,
-            desc = "run on buffer",
+            desc = "run to right (overwrite)",
             mode = { "n", "v" },
         },
-        ["R"] = {
-            function()
-                local mode = vim.api.nvim_get_mode().mode
-                if mode == "n" then
-                    RunBufferWithSh({ cover = true })
-                else
-                    RunBufferWithSh({ selected = true, cover = true })
-                end
-            end,
-            desc = "run on buffer and cover ",
+        ["u"] = {
+            function() RunBufferUnderline() end,
+            desc = "underline",
             mode = { "n", "v" },
         },
+    },
+})
+
+-- MEMO:: Run Command
+wk_map({
+    ["<leader>r"] = {
+        group = "  Run Command",
+        order = { "x", "c", "a" },
         ["x"] = {
             function() CompileAndRun() end,
             desc = "Complile and Execute",

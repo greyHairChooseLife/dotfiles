@@ -38,8 +38,8 @@ vim.opt_local.formatlistpat = [[^\s*[-*+]\s\+]]
 -- 특정 플러그인이 설정한 formatexpr이 있다면 초기화 (gq가 내장 기능을 쓰도록 함)
 vim.opt_local.formatexpr = ""
 
-map({ "n", "v" }, "<Right>", "<Esc>WviWo")
-map({ "n", "v" }, "<Left>", "<Esc>BviWo")
+map({ "n", "v" }, "<Right>", "<Esc>WviWo", { buffer = true })
+map({ "n", "v" }, "<Left>", "<Esc>BviWo", { buffer = true })
 
 local function ToggleBracket()
     local cursor_pos = vim.api.nvim_win_get_cursor(0)
@@ -73,7 +73,7 @@ local function ToggleBracket()
     vim.api.nvim_win_set_cursor(0, { line_num, col_num })
 end
 
-map("n", "<Space><Space>", ToggleBracket)
+map("n", "<Space><Space>", ToggleBracket, { buffer = true })
 
 -- callouts
 map("i", ",,qt", function()
@@ -120,7 +120,7 @@ map("v", "<C-c>", ":lua require('markdowny').cancel()<cr>", { buffer = true })
 map("v", "<C-k>", ":lua require('markdowny').link()<cr>", { buffer = true })
 map("v", "<C-e>", ":lua require('markdowny').code()<cr>", { buffer = true })
 
-map("n", "<CR>", "<cmd>RenderMarkdown buf_toggle<CR>")
+map("n", "<CR>", "<cmd>RenderMarkdown buf_toggle<CR>", { buffer = true })
 
 -- 다음/이전 마크다운 링크로 이동 ([text](url) 또는 [[wikilink]] 패턴)
 map("n", "<C-n>", function() vim.fn.search("]\\s*(\\|\\[\\[", "sW") end, { buffer = true })

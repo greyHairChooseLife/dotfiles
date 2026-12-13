@@ -62,8 +62,8 @@ for key, config in pairs(mappings) do
     map({ "n", "v" }, key, function()
         if is_disabled() then return original end
         return remap_func()
-    end, { expr = true })
+    end, { expr = true, noremap = true })
 end
 
-map({ "n", "v" }, "h", function() return vim.v.count == 0 and "," or "h" end, { expr = true })
-map({ "n", "v" }, "l", function() return vim.v.count == 0 and ";" or "l" end, { expr = true })
+map({ "n", "v" }, "h", function() return vim.v.count == 0 and "," or "h" end, { expr = true, noremap = true })
+map({ "n", "v" }, "l", function() return vim.v.count == 0 and ";" or "l" end, { expr = true, noremap = true })

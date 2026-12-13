@@ -147,87 +147,127 @@ end
 -- Shell command insdie Vim Buffer
 -->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 
----@class RunBufferOptions
----@field cover? boolean Whether to cover right-side window with result (default: false)
----@field selected? boolean Whether to run selected lines or full buffer (default: false)
----@field underline? boolean Whether to leave result under executed commands (default: false)
----@param opt? RunBufferOptions Table of options
-function RunBufferWithSh(opt)
-    require("utils").save_cursor_position()
-    -- 옵션 기본값 설정
+-- 전용 결과 버퍼. 우측 윈도우에 계속 덮어쓴다. 누적 추가 없음
+local run_result_bufnr = nil
+
+---@param cmd string 실행할 셸 명령 한 줄
+---@return string[] 출력 라인 (ANSI 제거됨)
+local function exec_shell(cmd)
+    local result = vim.system({ "bash", "-ic", cmd }, { text = true }):wait()
+    local out = (result.stdout or ""):gsub("\27%[[0-9;]*[mK]", "")
+    return vim.split(out:gsub("\n$", ""), "\n", { plain = true })
+end
+
+---visual 선택을 명령 라인 배열로 반환. char는 선택 구간만, line은 통째 라인, block은 컬럼 슬라이스
+---@return string[] 선택된 명령 라인들
+---@return integer 선택 끝 라인
+local function get_visual_selection()
+    local m = vim.fn.mode()
+    local vmode, s, e
+    if m == "v" or m == "V" or m == "\22" then
+        -- 매핑 실행 중에는 아직 visual 상태. '< '> 마크는 비어있고 v/. 에 실시간 선택이 있음
+        vmode = m
+        s = vim.fn.getpos("v")
+        e = vim.fn.getpos(".")
+    else
+        vmode = vim.fn.visualmode()
+        if vmode == "" then vmode = "V" end
+        s = vim.fn.getpos("'<")
+        e = vim.fn.getpos("'>")
+    end
+    local sline, scol = s[2], s[3]
+    local eline, ecol = e[2], e[3]
+    if sline > eline or (sline == eline and scol > ecol) then
+        sline, eline = eline, sline
+        scol, ecol = ecol, scol
+    end
+    local buf_lines = vim.api.nvim_buf_get_lines(0, sline - 1, eline, false)
+    if vmode == "\22" then -- visual block: 선택된 컬럼만 실행
+        for i, line in ipairs(buf_lines) do
+            buf_lines[i] = line:sub(scol, ecol)
+        end
+    elseif vmode == "v" then -- charwise: 선택 구간만 실행
+        if #buf_lines == 1 then
+            buf_lines[1] = buf_lines[1]:sub(scol, ecol)
+        else
+            buf_lines[1] = buf_lines[1]:sub(scol)
+            buf_lines[#buf_lines] = buf_lines[#buf_lines]:sub(1, ecol)
+        end
+    end
+    -- 선택 유지를 원치 않으므로 visual 종료. 값은 위에서 이미 확보함
+    vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<Esc>", true, false, true), "n", false)
+    return buf_lines, eline
+end
+
+---@param body_lines string[] 결과 버퍼에 덮어쓸 내용
+local function show_result_right(body_lines)
+    local current_win = vim.api.nvim_get_current_win()
+    local target_win = nil
+    if run_result_bufnr and vim.api.nvim_buf_is_valid(run_result_bufnr) then
+        for _, win in ipairs(vim.api.nvim_list_wins()) do
+            if vim.api.nvim_win_get_buf(win) == run_result_bufnr then
+                target_win = win
+                break
+            end
+        end
+    end
+    if not target_win then
+        vim.cmd("wincmd l")
+        target_win = vim.api.nvim_get_current_win()
+        if target_win == current_win then vim.cmd("vert belowright new") end
+        target_win = vim.api.nvim_get_current_win()
+        if not (run_result_bufnr and vim.api.nvim_buf_is_valid(run_result_bufnr)) then
+            run_result_bufnr = vim.api.nvim_create_buf(false, true)
+        end
+        vim.api.nvim_win_set_buf(target_win, run_result_bufnr)
+        vim.api.nvim_set_current_win(current_win)
+    end
+    vim.bo[run_result_bufnr].modifiable = true
+    vim.api.nvim_buf_set_lines(run_result_bufnr, 0, -1, false, body_lines)
+    vim.bo[run_result_bufnr].modifiable = false
+end
+
+---@param opt? { selected?: boolean }
+function RunBufferToRight(opt)
     opt = opt or {}
-    local cover = opt.cover or false
-    local selected = opt.selected or false
-    local underline = opt.underline or false
+    local cmds
+    if opt.selected then
+        cmds = get_visual_selection()
+    else
+        cmds = { vim.api.nvim_get_current_line() } -- normal: 커서 라인만 실행
+    end
+    local time = vim.fn.strftime("%T")
+    local out = { "==========================", "===== time: " .. time .. " =====", "==========================" }
+    for _, line in ipairs(cmds) do
+        if line:match("%S") then -- 빈 줄 무시
+            out[#out + 1] = line
+            for _, oline in ipairs(exec_shell(line)) do
+                out[#out + 1] = oline
+            end
+            out[#out + 1] = ""
+        end
+    end
+    show_result_right(out)
+end
 
-    if selected and underline then
-        local cmd = require("utils").get_visual_text()
-
-        -- remove trailing newline char
-        if cmd and #cmd > 0 and cmd:sub(-1) == "\n" then cmd = cmd:sub(1, -2) end
-        vim.api.nvim_command("silent! read !bash -ic " .. vim.fn.shellescape(cmd .. " | sed -r 's/\\x1B\\[[0-9;]*[mK]//g'") .. " 2>/dev/null") -- interactive shell without Color
+-- 선택(visual) 또는 커서 라인(normal)을 하나의 명령으로 실행하고 그 아래에 결과 삽입
+function RunBufferUnderline()
+    local lines, eline
+    local m = vim.fn.mode()
+    if m == "v" or m == "V" or m == "\22" then
+        lines, eline = get_visual_selection()
+    else
+        lines = { vim.api.nvim_get_current_line() } -- normal: 커서 라인만 실행
+        eline = vim.fn.line(".")
+    end
+    local cmd = table.concat(lines, "\n")
+    if cmd:gsub("%s", "") == "" then
+        vim.notify("Empty selection", vim.log.levels.WARN)
         return
     end
-
-    --  임시 파일 생성
-    local temp_file = vim.fn.tempname()
-
-    if selected then
-        vim.cmd("normal! gv")
-        local start_line = vim.fn.line("'<")
-        local end_line = vim.fn.line("'>")
-        vim.api.nvim_command("silent! " .. start_line .. "," .. end_line .. "write! " .. temp_file)
-    else
-        vim.api.nvim_command("silent! write! " .. temp_file)
-    end
-
-    -- 현재 윈도우의 id와 우측 포커싱 후 id 확인
-    local current_win = vim.api.nvim_get_current_win()
-    vim.api.nvim_command("wincmd l")
-    local new_win = vim.api.nvim_get_current_win()
-
-    -- 포커스가 바뀌지 않았다면, 현재 우측 끝임
-    if current_win == new_win then
-        vim.api.nvim_command("vert belowright new")
-    else
-        vim.api.nvim_set_current_win(current_win)
-        if cover then
-            -- 우측 윈도우 덮어쓰기
-            vim.api.nvim_command("wincmd l | wincmd 99j | %delete")
-        else
-            -- 우측에 새로운 윈도우
-            vim.api.nvim_command("wincmd l | wincmd 99j | new")
-        end
-    end
-
-    vim.api.nvim_command([[r !date "+\%T" | awk '{line="=========================="; print line "\n===== time: " $1 " =====\n" line}']])
-
-    -- Read the file line by line and execute each line separately
-    local lines = {}
-    local f = io.open(temp_file, "r")
-    if f then
-        for line in f:lines() do
-            table.insert(lines, line)
-        end
-        f:close()
-    end
-
-    for _, line in ipairs(lines) do
-        if line:match("%S") then -- Skip empty lines
-            vim.api.nvim_command("normal! o" .. line) -- Add the command
-            vim.api.nvim_command("silent! read !bash -ic " .. vim.fn.shellescape(line .. " | sed -r 's/\\x1B\\[[0-9;]*[mK]//g'") .. " 2>/dev/null") -- Add the output
-            vim.api.nvim_command("normal! o") -- Add an empty line for readability
-        end
-    end
-
-    local line_count = vim.api.nvim_buf_line_count(0)
-    -- Get current window height
-    local current_height = vim.api.nvim_win_get_height(0)
-    -- Set window height only if current height is smaller than needed
-    if current_height < line_count + 5 then vim.api.nvim_win_set_height(0, line_count + 5) end
-
-    vim.fn.delete(temp_file)
-    require("utils").restore_cursor_position()
+    local output = exec_shell(cmd)
+    vim.api.nvim_win_set_cursor(0, { eline, 0 })
+    vim.api.nvim_put(output, "l", true, true)
 end
 --<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
 
@@ -380,14 +420,22 @@ end
 ---@return nil
 ---@error Will show error notification if JSON is invalid or jq fails
 function Format_json_with_jq()
-    -- Save the selected text to a temporary file
-    local temp_name = vim.fn.tempname()
-    vim.cmd("'<,'>write !jq '.' >" .. temp_name)
-
-    -- Replace the selected text with the formatted JSON
-    vim.cmd("'<,'>read " .. temp_name)
-    vim.cmd("'<,'>delete")
-    vim.fn.delete(temp_name)
+    if vim.fn.executable("jq") ~= 1 then
+        vim.notify("jq not found", vim.log.levels.ERROR)
+        return
+    end
+    local start_line = vim.fn.line("'<")
+    local end_line = vim.fn.line("'>")
+    local text = table.concat(vim.api.nvim_buf_get_lines(0, start_line - 1, end_line, false), "\n")
+    local result = vim.system({ "jq", "." }, { stdin = text, text = true }):wait()
+    if result.code ~= 0 then
+        vim.notify("jq failed: " .. ((result.stderr or ""):gsub("\n$", "")), vim.log.levels.ERROR)
+        return
+    end
+    -- jq 성공했을 때만 교체. 원자성 보장, 임시 파일 없음
+    local formatted = (result.stdout or ""):gsub("\n$", "")
+    vim.api.nvim_buf_set_lines(0, start_line - 1, end_line, false, vim.split(formatted, "\n", { plain = true }))
+    vim.notify("Formatted JSON with jq", vim.log.levels.INFO)
 end
 
 -- 현재 파일의 GitHub 링크 생성 함수
