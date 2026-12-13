@@ -10,6 +10,10 @@ local float_win_group = vim.api.nvim_create_augroup("FloatWinSettings", { clear 
 vim.api.nvim_create_autocmd("WinEnter", {
     group = float_win_group,
     callback = function()
+        -- snacks picker는 자체 키맵(gq 등)을 쓰므로 건드리지 않음
+        if vim.bo.filetype:match("^snacks_") then
+            return
+        end
         if vim.bo.buftype == "" or vim.bo.buftype == "help" then vim.wo.cursorline = false end
         local win = vim.api.nvim_get_current_win()
         local config = vim.api.nvim_win_get_config(win)

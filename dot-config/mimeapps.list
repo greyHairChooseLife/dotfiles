@@ -9,4 +9,3 @@ text/plain=ghostty-scrollback.desktop
 x-scheme-handler/slack=slack.desktop
 
 [Added Associations]
-x-scheme-handler/slack=slack.desktop;
