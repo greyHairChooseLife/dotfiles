@@ -430,6 +430,29 @@ local setPostIfPossible = function(item)
     fix_folds()
 end
 
+-- Help entries carry a tag, not an editable path. Open the doc file in its own
+-- split window (preserving multi-select order, one window per entry -- :help
+-- would reuse a single help window) and turn it into a read-only help view
+-- instead of leaving it editable.
+local function is_help_item(item) return item ~= nil and item.tag ~= nil end
+
+-- Turn the current window into a read-only help view jumped to the entry's tag.
+-- Uses the same :0 + item.search jump the picker preview uses.
+local function make_help_view(item)
+    if item.search then pcall(vim.cmd, ":0;" .. item.search) end
+    vim.cmd("normal! zz")
+    vim.bo.buftype = "help"
+    vim.bo.readonly = true
+    vim.bo.modifiable = false
+    fix_folds()
+end
+
+local function open_help_in_split(split_cmd, item)
+    local path = Snacks.picker.util.path(item)
+    vim.cmd(split_cmd .. " " .. vim.fn.fnameescape(path))
+    make_help_view(item)
+end
+
 local actions = {
     flash = function(picker)
         require("flash").jump({
@@ -458,9 +481,13 @@ local actions = {
             return
         elseif #items >= 1 then
             for item_idx, item in ipairs(items) do
-                local path = item._path
-                vim.cmd("split " .. path)
-                setPostIfPossible(item)
+                if is_help_item(item) then
+                    open_help_in_split("split", item)
+                else
+                    local path = item._path
+                    vim.cmd("split " .. path)
+                    setPostIfPossible(item)
+                end
 
                 if item_idx == 1 then g_util.save_cursor_position() end
             end
@@ -474,9 +501,13 @@ local actions = {
             return
         elseif #items >= 1 then
             for item_idx, item in ipairs(items) do
-                local path = item._path
-                vim.cmd("vsplit " .. path)
-                setPostIfPossible(item)
+                if is_help_item(item) then
+                    open_help_in_split("vsplit", item)
+                else
+                    local path = item._path
+                    vim.cmd("vsplit " .. path)
+                    setPostIfPossible(item)
+                end
 
                 if item_idx == 1 then g_util.save_cursor_position() end
             end
@@ -490,12 +521,20 @@ local actions = {
             return
         elseif #items >= 1 then
             for item_idx, item in ipairs(items) do
-                local path = item._path
-                if item_idx == 1 then
+                if is_help_item(item) then
+                    if item_idx == 1 then
+                        open_help_in_split("tabnew", item)
+                        g_util.save_cursor_position()
+                    else
+                        open_help_in_split("vsplit", item)
+                    end
+                elseif item_idx == 1 then
+                    local path = item._path
                     vim.cmd("tabnew " .. path)
                     setPostIfPossible(item)
                     g_util.save_cursor_position()
                 else
+                    local path = item._path
                     vim.cmd("vsplit " .. path)
                     setPostIfPossible(item)
                 end
@@ -512,6 +551,23 @@ local actions = {
             if not item then
                 g_util.restore_cursor_position()
                 vim.cmd.stopinsert()
+                return
+            end
+            if is_help_item(item) then
+                if idx == 1 then
+                    require("buf_win_tab.modules.select_tab").selectTabAndOpen({
+                        source_file_path = Snacks.picker.util.path(item),
+                        on_complete = function()
+                            picker:close()
+                            make_help_view(item)
+                            g_util.save_cursor_position()
+                            process_item(idx + 1)
+                        end,
+                    })
+                else
+                    open_help_in_split("vsplit", item)
+                    process_item(idx + 1)
+                end
                 return
             end
             local path = item._path
