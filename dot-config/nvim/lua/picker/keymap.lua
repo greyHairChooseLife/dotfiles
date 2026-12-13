@@ -45,9 +45,29 @@ map("n", ",.s", function() require("aerial").snacks_picker({ layout = "lsp_selec
 map("n", ",.l", function() default.treesitter({ layout = "lsp_select" }) end)
 map("n", ",.S", function() default.lsp_workspace_symbols() end)
 
+-- Excalidraw
+map("n", ",.E", function() require("excalidraw").pick_files() end)
+
 -- Etc
 map("n", ",.,.", function() default.pick({ layout = "select" }) end)
-map("n", ",.C", function() default.command_history({ layout = "select" }) end)
+map("n", ",.C", function()
+    default.command_history({
+        layout = "select",
+        win = {
+            input = {
+                keys = {
+                    -- <CR>는 커맨드라인에 올려 수정 후 실행, <S-CR>는 즉시 실행
+                    ["<S-CR>"] = { "cmd_execute", mode = { "n", "i" }, desc = "즉시 실행" },
+                },
+            },
+            list = {
+                keys = {
+                    ["<S-CR>"] = { "cmd_execute", desc = "즉시 실행" },
+                },
+            },
+        },
+    })
+end)
 map("n", ",.r", function() default.registers({ layout = "select" }) end)
 map("n", ",.q", function() default.qflist({ layout = "right" }) end)
 local marks_filter = function(item) return item.label:match("^[a-zA-Z]$") and item or false end
@@ -56,8 +76,7 @@ map("n", ",.M", function() default.marks({ global = true, ["local"] = false, lay
 map("n", ",.R", default.resume)
 map("n", ",.H", function() default.help({ layout = { fullscreen = true } }) end)
 map("n", ",.h", function() default.man({ layout = "ivy" }) end)
-map("n", ",.N", function() default.pick({ source = "noice", layout = "ivy_split" }) end)
-map("n", "<Space>s", default.snippets)
+map("n", ",.N", function() default.pick({ source = "noice", layout = "full_dropdown" }) end)
 map("n", ",.n", function() extra.markdown_headings() end)
 
 -- DEPRECATED:: 2025-11-03

@@ -40,39 +40,50 @@ local M = {}
 -- end
 
 -- MEMO: GIT
-local files_from_last_commit = function(commit_hash, log_picker)
-    commit_hash = commit_hash or "HEAD"
+-- ref(커밋 해시 또는 stash@{n})에 포함된 파일 목록 picker. git_show 프리뷰를 재사용한다.
+local files_from_ref = function(ref, parent_picker, opts)
+    opts = opts or {}
+    ref = ref or "HEAD"
     local git_root = SN.git.get_root()
 
-    local finder = function(opts, ctx)
+    local finder = function(finder_opts, ctx)
         return require("snacks.picker.source.proc").proc(
-            vim.tbl_extend("force", opts, {
+            vim.tbl_extend("force", finder_opts, {
                 cmd = "git",
-                args = { "diff-tree", "--no-commit-id", "--name-only", "--diff-filter=d", commit_hash, "-r" },
+                args = opts.args,
                 cwd = git_root,
                 transform = function(item)
                     item.file = item.text
                     item.cwd = git_root
-                    item.commit = commit_hash
+                    item.commit = ref
                 end,
             }),
             ctx
         )
     end
 
+    local resume_desc = opts.resume_desc or "상위 picker로 복귀"
+    -- 부모 picker 크기를 그대로 따른다 (부모에 명시된 layout이 없으면 전역 기본값).
+    -- <A-m> maximize는 런타임 상태라 opts.layout에 없으므로 layout.opts.fullscreen도 확인한다.
+    local child_layout = parent_picker and parent_picker.opts.layout and vim.deepcopy(parent_picker.opts.layout) or nil
+    local parent_fullscreen = parent_picker and parent_picker.layout and parent_picker.layout.opts and parent_picker.layout.opts.fullscreen
+    if parent_fullscreen then
+        child_layout = child_layout or {}
+        child_layout.fullscreen = true
+    end
     snp.pick({
-        source = "git_commit_files",
+        source = opts.source or "git_ref_files",
         finder = finder,
         preview = "git_show",
-        title = "Git Commit Files: " .. commit_hash,
-        layout = { fullscreen = true },
+        title = (opts.title or "Git Ref Files: ") .. ref,
+        layout = child_layout,
         actions = {
-            quit_and_resume_log = function(picker)
+            quit_and_resume_parent = function(picker)
                 picker:close()
-                if log_picker then
+                if parent_picker then
                     vim.schedule(function()
-                        log_picker.layout:unhide()
-                        log_picker:focus()
+                        parent_picker.layout:unhide()
+                        parent_picker:focus()
                     end)
                 end
             end,
@@ -80,25 +91,101 @@ local files_from_last_commit = function(commit_hash, log_picker)
         win = {
             input = {
                 keys = {
-                    ["gq"] = { "quit_and_resume_log", mode = { "n", "i" }, desc = "Git Log로 복귀" },
-                    ["<Esc>"] = { "quit_and_resume_log", mode = { "n", "i" }, desc = "Git Log로 복귀" },
+                    ["gq"] = { "quit_and_resume_parent", mode = { "n", "i" }, desc = resume_desc },
+                    ["<Esc>"] = { "quit_and_resume_parent", mode = { "n", "i" }, desc = resume_desc },
+                },
+            },
+            list = {
+                keys = {
+                    ["gq"] = { "quit_and_resume_parent", desc = resume_desc },
+                    ["<Esc>"] = { "quit_and_resume_parent", desc = resume_desc },
                 },
             },
             preview = {
                 footer_keys = { "gq", "<Esc>" },
                 keys = {
-                    ["gq"] = { "quit_and_resume_log", desc = "Git Log로 복귀" },
-                    ["<Esc>"] = { "quit_and_resume_log", desc = "Git Log로 복귀" },
+                    ["gq"] = { "quit_and_resume_parent", desc = resume_desc },
+                    ["<Esc>"] = { "quit_and_resume_parent", desc = resume_desc },
                 },
             },
         },
     })
 end
+-- commit/rebase로 바뀐 working tree와 fugitive 상태를 새로고침
+local function refresh_git_ui()
+    vim.cmd.checktime()
+    pcall(vim.fn["fugitive#ReloadStatus"])
+end
+
+-- working tree에 staged/unstaged 잔여 변경이 있으면 true (untracked는 제외, rebase를 막지 않음)
+local function worktree_dirty(cwd)
+    local out = vim.fn.system({ "git", "-C", cwd, "status", "--porcelain", "--untracked-files=no" })
+    return vim.v.shell_error == 0 and out:gsub("%s+", "") ~= ""
+end
+
+-- staged 변경이 있으면 true
+local function has_staged(cwd)
+    vim.fn.system({ "git", "-C", cwd, "diff", "--cached", "--quiet" })
+    return vim.v.shell_error ~= 0
+end
+
+-- silent autosquash: accept the reordered todo list as-is and the default
+-- messages, so the rebase completes without opening any editor.
+-- returns true on success, false + output on failure.
+local function run_silent_autosquash(cwd, commit)
+    -- root commit has no parent: rebase with --root instead of <sha>^
+    local has_parent = vim.system(
+        { "git", "-C", cwd, "rev-parse", "--verify", "--quiet", commit .. "^" },
+        { text = true }
+    ):wait().code == 0
+    local rebase_args = has_parent
+        and { "git", "-C", cwd, "rebase", "--interactive", "--autosquash", commit .. "^" }
+        or { "git", "-C", cwd, "rebase", "--interactive", "--autosquash", "--root" }
+    local rb = vim.system(rebase_args, { text = true, env = { GIT_SEQUENCE_EDITOR = "true", GIT_EDITOR = "true" } }):wait()
+    if rb.code ~= 0 then return false, ((rb.stderr or "") .. (rb.stdout or "")) end
+    return true
+end
+
+-- 커서 아래 커밋에 대한 fixup! 커밋 생성. rebase는 나중에 수동으로.
+local function make_fixup_commit(picker)
+    local item = picker:current()
+    local commit = item and item.commit
+    if not commit or commit == "" then
+        Snacks.notify.warn("No commit under cursor", { title = "Snacks Picker" })
+        return
+    end
+    local cwd = picker:cwd()
+    if not has_staged(cwd) then
+        Snacks.notify.warn("Nothing staged. Stage changes first.", { title = "Snacks Picker" })
+        return
+    end
+    local out = vim.fn.system({ "git", "-C", cwd, "commit", "--no-edit", "--fixup=" .. commit })
+    if vim.v.shell_error ~= 0 then
+        Snacks.notify.error("git commit --fixup failed:\n" .. out, { title = "Snacks Picker" })
+        return
+    end
+    Snacks.notify.info("fixup! created for " .. commit, { title = "Snacks Picker" })
+    refresh_git_ui()
+    picker:find()
+end
+
 local log_actions = {
     open_picker_files_from_last_commit = function(picker)
-        local select = picker:current().commit
+        local item = picker:current()
+        local select = item and item.commit
+        if not select or select == "" then
+            Snacks.notify.warn("No commit under cursor", { title = "Snacks Picker" })
+            return
+        end
         picker.layout:hide()
-        vim.schedule(function() files_from_last_commit(select, picker) end)
+        vim.schedule(function()
+            files_from_ref(select, picker, {
+                source = "git_commit_files",
+                title = "Git Commit Files: ",
+                resume_desc = "Git Log로 복귀",
+                args = { "diff-tree", "--no-commit-id", "--name-only", "--diff-filter=d", select, "-r" },
+            })
+        end)
     end,
     view_in_diffview = function(picker)
         local select = picker:current().commit
@@ -106,9 +193,59 @@ local log_actions = {
         vim.cmd("DiffviewOpen " .. args)
     end,
     rebase_interactively = function(picker)
-        local commit = picker:current().commit
+        local item = picker:current()
+        local commit = item and item.commit
+        if not commit or commit == "" then
+            Snacks.notify.warn("No commit under cursor", { title = "Snacks Picker" })
+            return
+        end
+        local cwd = picker:cwd()
+        if worktree_dirty(cwd) then
+            Snacks.notify.warn("Working tree is dirty. Stash or commit first.", { title = "Snacks Picker" })
+            return
+        end
         picker:close()
         vim.schedule(function() vim.cmd("Git rebase -i " .. commit .. "^") end)
+    end,
+    fixup_commit = function(picker) make_fixup_commit(picker) end,
+    -- 커서 커밋 기준으로 silent autosquash rebase. squash!가 범위에 있으면
+    -- 메시지가 자동 결합되므로 먼저 확인한다.
+    autosquash_rebase = function(picker)
+        local item = picker:current()
+        local commit = item and item.commit
+        if not commit or commit == "" then
+            Snacks.notify.warn("No commit under cursor", { title = "Snacks Picker" })
+            return
+        end
+        local cwd = picker:cwd()
+        if worktree_dirty(cwd) then
+            Snacks.notify.warn("Working tree is dirty. Stash or commit first.", { title = "Snacks Picker" })
+            return
+        end
+        local has_parent = vim.system(
+            { "git", "-C", cwd, "rev-parse", "--verify", "--quiet", commit .. "^" },
+            { text = true }
+        ):wait().code == 0
+        local range = has_parent and (commit .. "^..HEAD") or "HEAD"
+        local subjects = vim.fn.system({ "git", "-C", cwd, "log", "--format=%s", range })
+        if vim.v.shell_error == 0 then
+            for line in subjects:gmatch("[^\n]+") do
+                if line:match("^squash! ") then
+                    local choice = vim.fn.confirm("Range contains squash! commits. Messages will be combined as-is. Continue?", "&Yes\n&No", 2)
+                    if choice ~= 1 then return end
+                    break
+                end
+            end
+        end
+        local ok, detail = run_silent_autosquash(cwd, commit)
+        refresh_git_ui()
+        if not ok then
+            Snacks.notify.error("Autosquash rebase stopped:\n" .. detail .. "\nResolve conflicts, then `git rebase --continue`.", { title = "Snacks Picker" })
+            picker:find()
+            return
+        end
+        Snacks.notify.info("Autosquash rebased onto " .. commit .. ".", { title = "Snacks Picker" })
+        picker:find()
     end,
     git_checkout_head = function(picker)
         local cwd = picker:cwd()
@@ -124,7 +261,6 @@ local log_actions = {
 local log_config = {
     auto_close = false,
     actions = log_actions,
-    layout = { fullscreen = true },
     win = {
         input = {
             keys = {
@@ -132,17 +268,27 @@ local log_config = {
                 ["<c-t>"] = { "view_in_diffview", mode = { "n", "i" }, desc = "Diffview" },
                 ["<c-r>i"] = { "rebase_interactively", mode = { "n", "i" }, desc = "Rebase -i" },
                 ["<c-r><c-i>"] = { "rebase_interactively", mode = { "n", "i" }, desc = "Rebase -i" },
+                ["<c-r>f"] = { "fixup_commit", mode = { "n", "i" }, desc = "Fixup commit" },
+                ["<c-r><c-f>"] = { "fixup_commit", mode = { "n", "i" }, desc = "Fixup commit" },
+                ["<c-r>a"] = { "autosquash_rebase", mode = { "n", "i" }, desc = "Autosquash rebase" },
+                ["<c-r><c-a>"] = { "autosquash_rebase", mode = { "n", "i" }, desc = "Autosquash rebase" },
                 ["<c-r>h"] = { "git_checkout_head", mode = { "n", "i" }, desc = "Checkout HEAD" },
+                ["<c-r><c-h>"] = { "git_checkout_head", mode = { "n", "i" }, desc = "Checkout HEAD" },
             },
         },
         preview = {
-            footer_keys = { "<c-o>", "<c-t>", "<c-r>i", "<c-r><c-i>", "<c-r>h" },
+            footer_keys = { "<c-o>", "<c-t>", "<c-r>i", "<c-r>f", "<c-r>a", "<c-r>h" },
             keys = {
                 ["<c-o>"] = { "open_picker_files_from_last_commit", desc = "커밋 파일 목록" },
                 ["<c-t>"] = { "view_in_diffview", desc = "Diffview" },
                 ["<c-r>i"] = { "rebase_interactively", desc = "Rebase -i" },
                 ["<c-r><c-i>"] = { "rebase_interactively", desc = "Rebase -i" },
+                ["<c-r>f"] = { "fixup_commit", desc = "Fixup commit" },
+                ["<c-r><c-f>"] = { "fixup_commit", desc = "Fixup commit" },
+                ["<c-r>a"] = { "autosquash_rebase", desc = "Autosquash rebase" },
+                ["<c-r><c-a>"] = { "autosquash_rebase", desc = "Autosquash rebase" },
                 ["<c-r>h"] = { "git_checkout_head", desc = "Checkout HEAD" },
+                ["<c-r><c-h>"] = { "git_checkout_head", desc = "Checkout HEAD" },
             },
         },
     },
@@ -150,17 +296,56 @@ local log_config = {
 M.git_log = function() snp.git_log(log_config) end
 M.git_log_line = function() snp.git_log_line(log_config) end
 M.git_log_file = function() snp.git_log_file(log_config) end
-M.git_diff = function() snp.git_diff({ layout = { fullscreen = true } }) end
+M.git_diff = function() snp.git_diff() end
 M.git_stash = function()
     local config = {
+        auto_close = false, -- 자식 picker(파일 목록)를 열 때 부모가 닫히지 않도록 (git log와 동일)
         actions = {
+            open_picker_files_from_stash = function(picker)
+                local item = picker:current()
+                local select = item and item.stash
+                if not select or select == "" then
+                    Snacks.notify.warn("No stash under cursor", { title = "Snacks Picker" })
+                    return
+                end
+                picker.layout:hide()
+                vim.schedule(function()
+                    files_from_ref(select, picker, {
+                        source = "git_stash_files",
+                        title = "Git Stash Files: ",
+                        resume_desc = "Stash로 복귀",
+                        args = { "stash", "show", "--name-only", "--diff-filter=d", select },
+                    })
+                end)
+            end,
             stash_pop = function(picker)
-                local select = picker:current().stash
-                vim.cmd("Git stash pop " .. select)
+                local item = picker:current()
+                local select = item and item.stash
+                if not select then
+                    Snacks.notify.warn("No stash under cursor", { title = "Snacks Picker" })
+                    return
+                end
                 picker:close()
+                vim.cmd("Git stash pop " .. select)
+            end,
+            stash_apply = function(picker)
+                local item = picker:current()
+                local select = item and item.stash
+                if not select then
+                    Snacks.notify.warn("No stash under cursor", { title = "Snacks Picker" })
+                    return
+                end
+                vim.cmd("Git stash apply " .. select)
+                picker:find()
             end,
             stash_drop = function(picker)
-                local select = picker:current().stash
+                local item = picker:current()
+                local select = item and item.stash
+                if not select then
+                    Snacks.notify.warn("No stash under cursor", { title = "Snacks Picker" })
+                    return
+                end
+                if vim.fn.confirm("Drop stash " .. select .. "?", "&Yes\n&No", 2) ~= 1 then return end
                 vim.cmd("Git stash drop " .. select)
                 picker:close()
                 M.git_stash()
@@ -169,14 +354,18 @@ M.git_stash = function()
         win = {
             input = {
                 keys = {
-                    ["<c-p>"] = { "stash_pop", mode = { "n", "i" }, desc = "Stash 적용" },
+                    ["<c-o>"] = { "open_picker_files_from_stash", mode = { "n", "i" }, desc = "Stash 파일 목록" },
+                    ["<c-r><c-p>"] = { "stash_pop", mode = { "n", "i" }, desc = "Stash pop" },
+                    ["<c-r><c-a>"] = { "stash_apply", mode = { "n", "i" }, desc = "Stash apply" },
                     ["<c-d>"] = { "stash_drop", mode = { "n", "i" }, desc = "Stash 제거" },
                 },
             },
             preview = {
-                footer_keys = { "<c-p>", "<c-d>" },
+                footer_keys = { "<c-o>", "<c-r><c-p>", "<c-r><c-a>", "<c-d>" },
                 keys = {
-                    ["<c-p>"] = { "stash_pop", desc = "Stash 적용" },
+                    ["<c-o>"] = { "open_picker_files_from_stash", desc = "Stash 파일 목록" },
+                    ["<c-r><c-p>"] = { "stash_pop", desc = "Stash pop" },
+                    ["<c-r><c-a>"] = { "stash_apply", desc = "Stash apply" },
                     ["<c-d>"] = { "stash_drop", desc = "Stash 제거" },
                 },
             },
@@ -186,7 +375,7 @@ M.git_stash = function()
 end
 M.git_status = function() snp.git_status() end
 M.git_branches = function()
-    local config = { all = true, layout = { fullscreen = true } }
+    local config = { all = true }
     snp.git_branches(config)
 end
 

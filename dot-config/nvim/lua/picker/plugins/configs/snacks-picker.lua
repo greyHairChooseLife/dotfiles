@@ -265,12 +265,16 @@ local keymaps = {
         ["<a-.>"] = { "toggle_ignored", mode = { "i", "n" } },
         ["<a-m>"] = { "toggle_maximize", mode = { "i", "n" } },
         ["<a-p>"] = { "toggle_preview", mode = { "i", "n" } },
+        ["<a-l>"] = { "cycle_layout", mode = { "i", "n" } },
+        ["<a-L>"] = { "cycle_layout_prev", mode = { "i", "n" } },
         ["<a-Space>"] = { "focus_preview", mode = { "i", "n" } },
         ["<c-a>"] = { "select_all", mode = { "n", "i" } },
         ["<a-k>"] = { "preview_scroll_up", mode = { "i", "n" } },
         ["<a-j>"] = { "preview_scroll_down", mode = { "i", "n" } },
         ["<c-j>"] = { "list_down", mode = { "i", "n" } },
         ["<c-k>"] = { "list_up", mode = { "i", "n" } },
+        ["<c-n>"] = { "win_next", mode = { "i", "n" } },
+        ["<c-p>"] = { "win_prev", mode = { "i", "n" } },
         ["<c-f>"] = { "list_scroll_down", mode = { "i", "n" } },
         ["<c-b>"] = { "list_scroll_up", mode = { "i", "n" } },
         ["<c-u>"] = "",
@@ -332,6 +336,8 @@ local keymaps = {
         ["<a-.>"] = "toggle_ignored",
         ["<a-m>"] = "toggle_maximize",
         ["<a-p>"] = "toggle_preview",
+        ["<a-l>"] = "cycle_layout",
+        ["<a-L>"] = "cycle_layout_prev",
         ["<a-Space>"] = { "focus_preview" },
         ["<c-a>"] = "select_all",
         ["<c-u>"] = "",
@@ -342,6 +348,8 @@ local keymaps = {
         ["<a-j>"] = "preview_scroll_down",
         ["<c-j>"] = "list_down",
         ["<c-k>"] = "list_up",
+        ["<c-n>"] = "win_next",
+        ["<c-p>"] = "win_prev",
         ["<c-q>"] = "qflist",
         ["<c-x>"] = "split_multi",
         ["<c-s>"] = "flash",
@@ -364,6 +372,8 @@ local keymaps = {
         ["zz"] = "list_scroll_center",
     },
     preview = {
+        ["<c-n>"] = "win_next",
+        ["<c-p>"] = "win_prev",
         ["gq"] = "focus_input",
         ["gQ"] = "focus_input",
         ["<Esc>"] = "focus_input",
@@ -430,6 +440,28 @@ local setPostIfPossible = function(item)
     fix_folds()
 end
 
+-- Cycle picker windows: input -> list -> preview -> input (wraps).
+-- Skips preview when it is hidden/off. dir = 1 (forward) or -1 (backward).
+local function cycle_picker_win(picker, dir)
+    local avail = {}
+    for _, name in ipairs({ "input", "list", "preview" }) do
+        if not picker.layout:is_hidden(name) then
+            local w = picker.layout.wins[name]
+            if w and w:valid() then avail[#avail + 1] = name end
+        end
+    end
+    if #avail == 0 then return end
+    local cur = picker:current_win()
+    local idx = 0
+    for i, name in ipairs(avail) do
+        if name == cur then
+            idx = i
+            break
+        end
+    end
+    picker:focus(avail[((idx - 1 + dir) % #avail) + 1])
+end
+
 -- Help entries carry a tag, not an editable path. Open the doc file in its own
 -- split window (preserving multi-select order, one window per entry -- :help
 -- would reuse a single help window) and turn it into a read-only help view
@@ -453,7 +485,21 @@ local function open_help_in_split(split_cmd, item)
     make_help_view(item)
 end
 
+-- Layouts to cycle with <a-l>, in order. Names resolve against the `layouts`
+-- table below through Snacks' own preset resolution.
+local layout_order = { "default", "dropdown", "full_dropdown", "right_dropdown", "my_telescope_top" }
+local layout_idx = 0
+
+local function apply_layout_step(picker, dir)
+    layout_idx = (layout_idx - 1 + dir) % #layout_order + 1
+    picker:set_layout(Snacks.picker.config.layout(layout_order[layout_idx]))
+end
+
 local actions = {
+    win_next = function(picker) cycle_picker_win(picker, 1) end,
+    win_prev = function(picker) cycle_picker_win(picker, -1) end,
+    cycle_layout = function(picker) apply_layout_step(picker, 1) end,
+    cycle_layout_prev = function(picker) apply_layout_step(picker, -1) end,
     flash = function(picker)
         require("flash").jump({
             -- "." excludes padding empty lines below the last item
@@ -611,6 +657,16 @@ local actions = {
             vim.schedule(function() vim.api.nvim_feedkeys(":" .. item.cmd, "n", false) end)
         end
     end,
+    -- command_history용: 선택 항목을 커맨드라인에 올리지 않고 즉시 실행
+    cmd_execute = function(picker, item)
+        picker:close()
+        if item and item.cmd then
+            vim.schedule(function()
+                local ok, err = pcall(vim.cmd, item.cmd)
+                if not ok then Snacks.notify.error(tostring(err), { title = "Snacks Picker" }) end
+            end)
+        end
+    end,
 }
 
 local M = {}
@@ -729,6 +785,16 @@ local config = {
     ui_select = true, -- replace `vim.ui.select` with the snacks picker
     formatters = formatters,
     previewers = previewers,
+    preview = function(ctx)
+        local ok, ex = pcall(require, "excalidraw")
+        if ok then
+            local path = _G.Snacks and _G.Snacks.picker.util.path(ctx.item)
+            if path and ex.is_excalidraw(path) then
+                return ex.snacks_preview(ctx)
+            end
+        end
+        return _G.Snacks.picker.preview.file(ctx)
+    end,
     ---@class snacks.picker.jump.Config
     jump = {
         jumplist = true, -- save the current position in the jumplist
