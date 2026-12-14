@@ -1,11 +1,23 @@
 local utils = require("utils")
 
 local NAME_PREFIX = "Term: "
--- winbar: terminal icon (nvim internal terminal), then the buffer name
-local WINBAR = "%#TermWinBarIcon# 󰆍  %#TermWinBar# %{v:lua.TerminalDisplayName()} "
-local TERM_WINHIGHLIGHT = "Normal:TerminalNormal,FoldColumn:TerminalSignColumn,SignColumn:TerminalSignColumn,EndOfBuffer:TerminalEOB"
+-- winbar: 3-cell gutter padding (matches the number column), then the terminal
+-- icon and the buffer name without the `Term: ` prefix
+local WINBAR = "%#TermWinBar#   %#TermWinBarIcon#󰆍 %#TermWinBar#%{v:lua.TerminalDisplayName()} "
+local TERM_WINHIGHLIGHT = "Normal:TerminalNormal,FoldColumn:TerminalSignColumn,SignColumn:TerminalSignColumn,EndOfBuffer:TerminalEOB,LineNr:TerminalLineNr,CursorLineNr:TerminalLineNr,FloatBorder:TerminalFloatBorder"
+local TERM_SIGNCOLUMN = "no"
+local TERM_NUMBER = true
+local TERM_RELATIVENUMBER = false
+local TERM_NUMBERWIDTH = 3
+local TERM_STATUSCOLUMN = "%#TerminalLineNr#%{v:lua.TerminalLineNumber()}"
 
 local augroup = vim.api.nvim_create_augroup("BuiltinTerminal", { clear = true })
+
+-- vim.wo assignment updates the global value for window-local options in this
+-- Neovim build, so set the window-local value explicitly
+local function set_local(win, name, value)
+    vim.api.nvim_set_option_value(name, value, { win = win, scope = "local" })
+end
 
 local function buf_basename(buf)
     return vim.fn.fnamemodify(vim.api.nvim_buf_get_name(buf), ":t")
@@ -126,7 +138,7 @@ function TerminalDisplayName()
     end
     local name = term_name(buf)
     if name then
-        return name
+        return name:sub(#NAME_PREFIX + 1)
     end
     local title = vim.b[buf].term_title
     if title and title ~= "" then
@@ -136,28 +148,79 @@ function TerminalDisplayName()
     return (buf_basename(buf):gsub("^%d+:", ""))
 end
 
+-- Fixed 3-cell number column; wrap the shown number past 999 to keep width 3
+function TerminalLineNumber()
+    local n = vim.v.lnum
+    if n > 999 then
+        n = n % 1000
+    end
+    return string.format("%3d", n)
+end
+
+local function inherited_or(value, terminal_value, global_value)
+    if value == terminal_value and global_value ~= terminal_value then
+        return global_value
+    end
+    return value
+end
+
 local function save_terminal_window_state(win)
     if vim.w[win].builtin_terminal_saved then
         return
     end
-    -- Neovim sets this on terminal startup; it is not from the previous buffer
+    -- Values equal to the terminal look may be inherited from the terminal
+    -- window this window was split from, so fall back to the global default.
     local winhighlight = vim.wo[win].winhighlight
-    if winhighlight:find("StatusLineTerm", 1, true) then
+    if winhighlight == TERM_WINHIGHLIGHT or winhighlight:find("StatusLineTerm", 1, true) then
         winhighlight = ""
+    end
+    local winbar = vim.wo[win].winbar
+    if winbar == WINBAR then
+        winbar = ""
     end
     vim.w[win].builtin_terminal_saved = {
         winhighlight = winhighlight,
-        winbar = vim.wo[win].winbar,
-        signcolumn = vim.wo[win].signcolumn,
-        number = vim.wo[win].number,
-        relativenumber = vim.wo[win].relativenumber,
-        applied_signcolumn = vim.go.signcolumn,
+        winbar = winbar,
+        signcolumn = inherited_or(vim.wo[win].signcolumn, TERM_SIGNCOLUMN, vim.go.signcolumn),
+        number = inherited_or(vim.wo[win].number, TERM_NUMBER, vim.go.number),
+        relativenumber = inherited_or(vim.wo[win].relativenumber, TERM_RELATIVENUMBER, vim.go.relativenumber),
+        numberwidth = inherited_or(vim.wo[win].numberwidth, TERM_NUMBERWIDTH, vim.go.numberwidth),
+        statuscolumn = inherited_or(vim.wo[win].statuscolumn, TERM_STATUSCOLUMN, vim.go.statuscolumn),
     }
 end
 
 local function restore_terminal_window(win)
     local saved = vim.w[win].builtin_terminal_saved
     if not saved then
+        -- a new window split from a terminal can inherit a subset of its
+        -- window-local options; statuscolumn is the reliable signature
+        local terminalish = vim.wo[win].winhighlight == TERM_WINHIGHLIGHT
+            or vim.wo[win].winbar == WINBAR
+            or vim.wo[win].statuscolumn == TERM_STATUSCOLUMN
+        if not terminalish then
+            return
+        end
+        if vim.wo[win].winhighlight == TERM_WINHIGHLIGHT then
+            set_local(win, "winhighlight", "")
+        end
+        if vim.wo[win].winbar == WINBAR then
+            set_local(win, "winbar", "")
+        end
+        if vim.wo[win].signcolumn == TERM_SIGNCOLUMN then
+            set_local(win, "signcolumn", vim.go.signcolumn)
+        end
+        if vim.wo[win].number == TERM_NUMBER then
+            set_local(win, "number", vim.go.number)
+        end
+        if vim.wo[win].relativenumber == TERM_RELATIVENUMBER and vim.go.relativenumber ~= TERM_RELATIVENUMBER then
+            set_local(win, "relativenumber", vim.go.relativenumber)
+        end
+        if vim.wo[win].numberwidth == TERM_NUMBERWIDTH then
+            set_local(win, "numberwidth", vim.go.numberwidth)
+        end
+        if vim.wo[win].statuscolumn == TERM_STATUSCOLUMN then
+            set_local(win, "statuscolumn", vim.go.statuscolumn)
+        end
         return
     end
     vim.w[win].builtin_terminal_saved = nil
@@ -165,19 +228,25 @@ local function restore_terminal_window(win)
         return
     end
     if vim.wo[win].winhighlight == TERM_WINHIGHLIGHT then
-        vim.wo[win].winhighlight = saved.winhighlight
+        set_local(win, "winhighlight", saved.winhighlight)
     end
     if vim.wo[win].winbar == WINBAR then
-        vim.wo[win].winbar = saved.winbar
+        set_local(win, "winbar", saved.winbar)
     end
-    if vim.wo[win].signcolumn == saved.applied_signcolumn then
-        vim.wo[win].signcolumn = saved.signcolumn
+    if vim.wo[win].signcolumn == TERM_SIGNCOLUMN then
+        set_local(win, "signcolumn", saved.signcolumn)
     end
-    if vim.wo[win].number == false then
-        vim.wo[win].number = saved.number
+    if vim.wo[win].number == TERM_NUMBER then
+        set_local(win, "number", saved.number)
     end
-    if vim.wo[win].relativenumber == false then
-        vim.wo[win].relativenumber = saved.relativenumber
+    if vim.wo[win].relativenumber == TERM_RELATIVENUMBER then
+        set_local(win, "relativenumber", saved.relativenumber)
+    end
+    if vim.wo[win].numberwidth == TERM_NUMBERWIDTH then
+        set_local(win, "numberwidth", saved.numberwidth)
+    end
+    if vim.wo[win].statuscolumn == TERM_STATUSCOLUMN then
+        set_local(win, "statuscolumn", saved.statuscolumn)
     end
 end
 
@@ -194,12 +263,13 @@ function ApplyTerminalWindow(win)
         return
     end
     save_terminal_window_state(win)
-    vim.wo[win].number = false
-    vim.wo[win].relativenumber = false
-    -- the global signcolumn is the left padding normal buffers use
-    vim.wo[win].signcolumn = vim.w[win].builtin_terminal_saved.applied_signcolumn
-    vim.wo[win].winhighlight = TERM_WINHIGHLIGHT
-    vim.wo[win].winbar = WINBAR
+    set_local(win, "number", true)
+    set_local(win, "relativenumber", false)
+    set_local(win, "numberwidth", TERM_NUMBERWIDTH)
+    set_local(win, "signcolumn", TERM_SIGNCOLUMN)
+    set_local(win, "statuscolumn", TERM_STATUSCOLUMN)
+    set_local(win, "winhighlight", TERM_WINHIGHLIGHT)
+    set_local(win, "winbar", WINBAR)
 end
 
 local function refresh_terminal_window(win)
@@ -325,27 +395,7 @@ function RenameCurrentTerminal()
 end
 
 function NewTermInCurrentWindow()
-    local win = vim.api.nvim_get_current_win()
     vim.cmd("term")
-    local buf = vim.api.nvim_get_current_buf()
-    local function open_prompt(tries)
-        if not vim.api.nvim_buf_is_valid(buf) then
-            return
-        end
-        if not term_name(buf) and tries > 0 then
-            vim.defer_fn(function() open_prompt(tries - 1) end, 20)
-            return
-        end
-        prompt_rename(buf, function()
-            vim.schedule(function()
-                if vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == buf then
-                    vim.api.nvim_set_current_win(win)
-                    vim.cmd.startinsert()
-                end
-            end)
-        end)
-    end
-    open_prompt(25)
 end
 
 function TermNavigate(direction)
@@ -410,7 +460,7 @@ local function float_config()
         col = math.floor((cols - width) / 2),
         row = math.floor((lines - height) / 2),
         style = "minimal",
-        border = "none",
+        border = "rounded",
     }
 end
 
@@ -524,7 +574,7 @@ local function open_compile_float(width_ratio, height_ratio)
         col = math.floor((cols - width) / 2),
         row = math.floor((lines - height) / 2),
         style = "minimal",
-        border = "solid",
+        border = "rounded",
     })
     return buf, win
 end

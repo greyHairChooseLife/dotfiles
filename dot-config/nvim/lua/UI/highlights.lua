@@ -369,6 +369,8 @@ local template = [[
   highlight TerminalNormal guibg=$bg_term
   highlight TerminalEOB guifg=$bg_term
   highlight TerminalSignColumn guibg=$bg_term
+  highlight TerminalLineNr guifg=$term_accent guibg=$bg_term
+  highlight TerminalFloatBorder guifg=$term_accent guibg=$bg_term
   highlight TermWinBar guibg=$bg_term guifg=$fg_soft2 gui=italic
   highlight TermWinBarIcon guibg=$bg_term guifg=$green gui=bold
 

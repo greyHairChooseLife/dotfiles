@@ -213,7 +213,7 @@ M.my_terminal = {
     sections = {
         lualine_a = {
             {
-                function() return string.rep(" ", vim.o.columns) end,
+                function() return string.rep(" ", vim.api.nvim_win_get_width(0)) end,
                 color = { bg = M.colors.term_bg, fg = M.colors.term_bg },
                 padding = { left = 0, right = 0 },
             },
@@ -222,7 +222,7 @@ M.my_terminal = {
     inactive_sections = {
         lualine_a = {
             {
-                function() return string.rep(" ", vim.o.columns) end,
+                function() return string.rep(" ", vim.api.nvim_win_get_width(0)) end,
                 color = { bg = M.colors.term_bg, fg = M.colors.term_bg },
                 padding = { left = 0, right = 0 },
             },

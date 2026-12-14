@@ -10,6 +10,7 @@ vim.keymap.set("n", "<C-r>", RenameCurrentTerminal, { buffer = true })
 -- NEW WINDOW & TAB
 vim.keymap.set("t", "<A-x>", "<Cmd>rightbelow new<CR>", { buffer = true })
 vim.keymap.set("t", "<A-v>", "<Cmd>vnew<CR>", { buffer = true })
+vim.keymap.set("t", "<A-t>", NewTab, { buffer = true })
 vim.keymap.set("t", "<A-r>", RenameCurrentTab, { buffer = true })
 vim.keymap.set("t", "<A-C-]>", MoveTabRight, { buffer = true })
 vim.keymap.set("t", "<A-C-[>", MoveTabLeft, { buffer = true })

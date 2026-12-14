@@ -392,24 +392,10 @@ function M.focus_floating_window()
     end
 end
 
-function M.new_tab_with_prompt()
-    local on_confirm = function(value)
-        if not value or value == "" then return end
-        vim.cmd("tabnew")
-        local tabnr = vim.fn.tabpagenr()
-        vim.fn.settabvar(tabnr, "tabname", value)
-    end
-
-    Snacks.input.input({
-        icon = "",
-        prompt = "new tab",
-        default = "",
-        win = {
-            style = {
-                row = vim.api.nvim_win_get_height(0) / 2 - 3,
-            },
-        },
-    }, on_confirm)
+function M.new_tab()
+    vim.cmd("tabnew")
+    local tabnr = vim.fn.tabpagenr()
+    vim.fn.settabvar(tabnr, "tabname", "Tab " .. tabnr)
 end
 
 function M.rename_current_tab()
@@ -666,7 +652,7 @@ ManageBuffer_gE = M.gE
 ManageBuffer_gtq = M.gtq
 ManageBuffer_gtQ = M.gtQ
 FocusFloatingWindow = M.focus_floating_window
-NewTabWithPrompt = M.new_tab_with_prompt
+NewTab = M.new_tab
 RenameCurrentTab = M.rename_current_tab
 MoveTabLeft = M.move_tab_left
 MoveTabRight = M.move_tab_right
