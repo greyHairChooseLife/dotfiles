@@ -29,8 +29,7 @@ vim.api.nvim_create_autocmd("FileType", {
         setOpt("winhighlight", "Normal:NoteBackground,FloatBorder:NoteBorder,FloatTitle:NoteTitle,EndOfBuffer:NoteEOB,FoldColumn:NoteFoldColumn")
         setOpt("number", false)
         setOpt("relativenumber", false)
-        setOpt("signcolumn", "no")
-        setOpt("foldcolumn", "2")
+        setOpt("signcolumn", "yes") -- 접기 열 1 + 사인 열 2 = 3칸, ftplugin BufWinEnter와 동일
     end,
 })
 

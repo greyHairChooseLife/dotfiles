@@ -13,12 +13,15 @@ local bufnr = vim.api.nvim_get_current_buf()
 vim.api.nvim_create_autocmd("BufWinEnter", {
     buffer = bufnr,
     callback = function()
+        -- 접기 열 1 + 사인 열 2 = 3칸. 다른 마크다운 창과 같은 폭을 유지하면서
+        -- gitsigns 사인을 보이게 한다.
         vim.cmd([[
             setlocal foldmethod=expr
             setlocal foldexpr=v:lua.MarkdownFoldExpr()
             setlocal foldtext=v:lua.MarkdownFoldText()
             setlocal foldlevel=99
-            setlocal foldcolumn=3
+            setlocal foldcolumn=1
+            setlocal signcolumn=yes
         ]])
     end,
 })

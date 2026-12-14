@@ -97,7 +97,7 @@ return {
                 post_open = function(_, _)
                     vim.wo.winhl = "Normal:NoteBackground,FloatBorder:LocalNoteBorder,FloatTitle:LocalNoteTitle,EndOfBuffer:NoteEOB,FoldColumn:NoteFoldColumn"
                     vim.wo.number = false
-                    vim.wo.foldcolumn = "2"
+                    vim.wo.foldcolumn = "3" -- 사인 열 없이 총 3칸, markdown 창과 동일
                     vim.wo.relativenumber = false
                     vim.wo.cursorline = false
                     vim.wo.signcolumn = "no"
@@ -139,7 +139,7 @@ return {
                 post_open = function(_, _)
                     vim.wo.winhl = "Normal:NoteBackground,FloatBorder:LocalTodoBorder,FloatTitle:LocalTodoTitle,EndOfBuffer:NoteEOB,FoldColumn:NoteFoldColumn"
                     vim.wo.number = false
-                    vim.wo.foldcolumn = "2"
+                    vim.wo.foldcolumn = "3" -- 사인 열 없이 총 3칸, markdown 창과 동일
                     vim.wo.relativenumber = false
                     vim.wo.cursorline = false
                     vim.wo.signcolumn = "no"
@@ -154,7 +154,7 @@ return {
                 post_open = function(_, _)
                     vim.wo.winhl = "Normal:NoteBackground,FloatBorder:LocalTodoBorder,FloatTitle:LocalTodoTitle,EndOfBuffer:NoteEOB,FoldColumn:NoteFoldColumn"
                     vim.wo.number = false
-                    vim.wo.foldcolumn = "2"
+                    vim.wo.foldcolumn = "3" -- 사인 열 없이 총 3칸, markdown 창과 동일
                     vim.wo.relativenumber = false
                     vim.wo.cursorline = false
                     vim.wo.signcolumn = "no"
