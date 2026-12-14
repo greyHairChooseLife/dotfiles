@@ -717,59 +717,7 @@ local actions = {
     end,
 }
 
-local M = {}
-M.is_grep = nil
-
-local function switch_grep_files(picker, _)
-    -- switch b/w grep and files picker
-    local snacks = require("snacks")
-    local cwd = picker.input.filter.cwd
-    picker:close()
-    if M.is_grep then
-        -- if we are inside grep picker then switch to files picker and set M.is_grep = false
-        local pattern = picker.input.filter.search or picker.input.filter.pattern
-        snacks.picker.files({ cwd = cwd, pattern = pattern })
-        M.is_grep = false
-        return
-    else
-        -- if we are inside files picker then switch to grep picker and set M.is_grep = true
-        local pattern = picker.input.filter.pattern or picker.input.filter.search
-        snacks.picker.grep({ cwd = cwd, search = pattern })
-        M.is_grep = true
-    end
-end
-
 local sources = {
-    files = {
-        actions = {
-            switch_grep_files = function(picker, _)
-                M.is_grep = false
-                switch_grep_files(picker, _)
-            end,
-        },
-        win = {
-            input = {
-                keys = {
-                    ["<a-r>"] = { "switch_grep_files", desc = "Switch to grep", mode = { "i", "v" } },
-                },
-            },
-        },
-    },
-    grep = {
-        actions = {
-            switch_grep_files = function(picker, _)
-                M.is_grep = true
-                switch_grep_files(picker, _)
-            end,
-        },
-        win = {
-            input = {
-                keys = {
-                    ["<a-r>"] = { "switch_grep_files", desc = "Switch to grep", mode = { "i", "v" } },
-                },
-            },
-        },
-    },
     snippets = require("picker.modules.extra_sources.luasnip"),
     pull_requests = require("picker.modules.extra_sources.pull_requests"),
     lsp_symbols = {
