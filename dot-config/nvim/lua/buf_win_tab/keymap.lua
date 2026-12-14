@@ -51,13 +51,15 @@ map("n", "gE", ManageBuffer_gE)
 -- <A-Enter><Enter> / <A-Enter><A-Enter>  keep current buffer only (this tab)
 -- <A-Enter>h                            clear hidden buffers (all tabs)
 -- <A-Enter>t                            keep this tab only
+-- `utils.tree.open()`는 toggle이다. 정리 후 트리가 살아 있는 경우(트리 버퍼에서
+-- 실행한 경우) 다시 호출하면 트리를 닫아 빈 버퍼만 남으므로, 사라진 경우만 연다.
 local function keep_current_buffer_only()
     local utils = require("utils")
     local is_tree_visible = utils.tree:is_visible()
 
     KeepCurrentBufferOnly()
 
-    if is_tree_visible then utils.tree:open() end
+    if is_tree_visible and not utils.tree:is_visible() then utils.tree:open() end
 end
 map({ "n", "v" }, "<A-Enter><Enter>", keep_current_buffer_only, { desc = "keep current buffer only" })
 map({ "n", "v" }, "<A-Enter><A-Enter>", keep_current_buffer_only, { desc = "keep current buffer only" })
