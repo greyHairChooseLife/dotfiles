@@ -119,10 +119,14 @@ M.print_in_time = function(msg, time)
 end
 
 M.tree = {
-    api = require("nvim-tree.api"),
-    is_visible = function(self) return self.api.tree.is_visible() end,
+    api = nil, -- nvim-tree 로드 시점에 require. utils 로드 시 eager 로드 방지
+    ensure = function(self)
+        if not self.api then self.api = require("nvim-tree.api") end
+        return self.api
+    end,
+    is_visible = function(self) return self:ensure().tree.is_visible() end,
     open = function(self)
-        local tree_api = self.api.tree
+        local tree_api = self:ensure().tree
 
         tree_api.toggle({ find_files = true, focus = false })
         if self:is_visible() then ShowCursor() end

@@ -159,8 +159,12 @@ vim.api.nvim_create_autocmd("CmdlineLeave", {
     end,
 })
 
+-- 명령창 진입 전의 전역값을 저장해두고 나갈 때 복원. 고정값 복원은 laststatus=3 같은 설정을 오염시킴
+local saved_cmdwin_opts = nil
+
 vim.api.nvim_create_autocmd("CmdwinEnter", {
     callback = function()
+        saved_cmdwin_opts = { laststatus = vim.o.laststatus, cmdheight = vim.o.cmdheight }
         local panel = require("UI.palette").get().bg_panel
         vim.api.nvim_set_hl(0, "CmdlineWindowBG", { bg = panel })
         vim.api.nvim_set_hl(0, "CmdlineWindowFG", { fg = panel })
@@ -190,7 +194,11 @@ vim.api.nvim_create_autocmd("CmdwinEnter", {
 vim.api.nvim_create_autocmd("CmdwinLeave", {
     callback = function()
         -- vim.api.nvim_del_augroup_by_name("CmdwinEnter_GUI_KEYMAP")
-        vim.o.laststatus = 2
+        if saved_cmdwin_opts then
+            vim.o.laststatus = saved_cmdwin_opts.laststatus
+            vim.o.cmdheight = saved_cmdwin_opts.cmdheight
+            saved_cmdwin_opts = nil
+        end
     end,
 })
 

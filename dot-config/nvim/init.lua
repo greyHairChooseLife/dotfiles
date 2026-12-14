@@ -107,12 +107,16 @@ local function load_directory(dir_path, module_prefix)
             end
         end
 
-        -- 하위 디렉토리도 재귀적으로 실행
+        -- 하위 디렉토리도 재귀적으로 실행. plugins/는 lazy.nvim spec이라 require 대상 아님
+        -- (예: restore_last_closed_buffer.lua처럼 require 없이 side-effect로만 로드되는 modules/ 파일이 있어
+        -- modules/는 제외하면 안 됨)
         local subdirs = vim.fn.glob(dir_path .. "/*/")
         for subdir in string.gmatch(subdirs, "[^\n]+") do
             local subdir_name = vim.fn.fnamemodify(subdir:sub(1, -2), ":t") -- Remove trailing slash and get dir name
-            local subdir_module_prefix = module_prefix .. "." .. subdir_name
-            load_directory(subdir, subdir_module_prefix)
+            if subdir_name ~= "plugins" then
+                local subdir_module_prefix = module_prefix .. "." .. subdir_name
+                load_directory(subdir, subdir_module_prefix)
+            end
         end
     end
 end

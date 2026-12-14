@@ -311,10 +311,12 @@ end, { desc = "Open URL in new Brave window" })
 
 -- Open path with yazi in a new Alacritty window
 local function open_with_yazi(path)
-    vim.fn.jobstart({ "alacritty", "-e", "yazi", path }, { detach = true })
+    vim.cmd("vnew")
+    vim.fn.jobstart({ "yazi", path }, { term = true })
+    vim.cmd("startinsert")
 end
 
--- Override gf: open dirs, images, and PDFs with yazi; otherwise fall back to built-in gf
+-- Override gf: dirs open with yazi, images/PDFs with system default app, else built-in gf
 vim.keymap.set("n", "gf", function()
     local file = vim.fn.expand("<cfile>")
     if file == "" then return end
@@ -341,14 +343,14 @@ vim.keymap.set("n", "gf", function()
         local ext = full_path:match("%.([^%.]+)$")
         local image_exts = { "png", "jpg", "jpeg", "gif", "bmp", "webp", "svg" }
         if ext and (vim.tbl_contains(image_exts, ext:lower()) or ext:lower() == "pdf") then
-            open_with_yazi(full_path)
+            vim.ui.open(full_path)
             return
         end
     end
 
     -- Fallback to built-in gf (:normal! bypasses mappings, preserves count)
     vim.cmd("normal! " .. vim.v.count1 .. "gf")
-end, { desc = "Open file/dir under cursor; dirs/images/pdfs open with yazi" })
+end, { desc = "Open file under cursor; dirs in yazi, images/pdfs in system app" })
 
 -- MEMO:: Undo tree
 wk_map({ ["<Space>"] = { ["U"] = { "<cmd>Atone<CR>", desc = "Undotree", mode = "n" } } })
