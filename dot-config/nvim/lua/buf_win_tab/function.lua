@@ -174,24 +174,29 @@ local function summary(counts)
     local notes = {}
     if counts.written > 0 then notes[#notes + 1] = ("wrote %d"):format(counts.written) end
     if counts.kept > 0 then notes[#notes + 1] = ("kept %d modified"):format(counts.kept) end
+    if counts.terminal and counts.terminal > 0 then notes[#notes + 1] = ("left %d terminal"):format(counts.terminal) end
     return #notes > 0 and (" (" .. table.concat(notes, ", ") .. ")") or ""
 end
 
-function M.close_other_buffers_in_tab()
+--- Keep the current buffer and close everything else in this tab.
+--- 터미널 버퍼는 실행 중인 작업이므로 대상에서 제외한다.
+function M.keep_current_buffer_only()
     local current_buf_id = vim.api.nvim_get_current_buf()
     local current_win_id = vim.api.nvim_get_current_win()
     local current_tab_id = vim.api.nvim_get_current_tabpage()
     local window_ids = vim.api.nvim_tabpage_list_wins(current_tab_id)
 
-    local excluded_buftypes = { "nofile" }
-    local written, kept = 0, 0
+    local excluded_buftypes = { "nofile", "terminal" }
+    local written, kept, kept_term = 0, 0, 0
 
     for _, win_id in ipairs(window_ids) do
         if not vim.api.nvim_win_is_valid(win_id) then goto continue end
 
         local buf_id = vim.api.nvim_win_get_buf(win_id)
         if win_id ~= current_win_id and buf_id ~= current_buf_id then
-            if utils.is_buffer_shown_only_in_current_tab(buf_id) and not vim.tbl_contains(excluded_buftypes, vim.bo[buf_id].buftype) then
+            if vim.tbl_contains(excluded_buftypes, vim.bo[buf_id].buftype) then
+                if vim.bo[buf_id].buftype == "terminal" then kept_term = kept_term + 1 end
+            elseif utils.is_buffer_shown_only_in_current_tab(buf_id) then
                 local result = wipe_buffer(buf_id)
                 if result == "written" then written = written + 1 end
                 if result == "kept" then kept = kept + 1 end
@@ -205,7 +210,7 @@ function M.close_other_buffers_in_tab()
 
     -- [!] hides buffers that stayed modified instead of failing the close with E37
     vim.cmd(kept > 0 and "only!" or "only")
-    vim.notify("Wiped other buffers in this tab" .. summary({ written = written, kept = kept }), vim.log.levels.INFO)
+    vim.notify("Kept current buffer only" .. summary({ written = written, kept = kept, terminal = kept_term }), vim.log.levels.INFO)
 end
 
 function M.tab_only_close_hidden()
@@ -215,9 +220,11 @@ function M.tab_only_close_hidden()
         open_buffers[buf] = true
     end
 
+    -- 터미널 버퍼는 실행 중인 작업이라 건드리지 않는다.
+    local excluded_buftypes = { "nofile", "terminal" }
     local written, kept = 0, 0
     for _, buf in ipairs(vim.api.nvim_list_bufs()) do
-        if not open_buffers[buf] and vim.api.nvim_buf_is_loaded(buf) then
+        if not open_buffers[buf] and vim.api.nvim_buf_is_loaded(buf) and not vim.tbl_contains(excluded_buftypes, vim.bo[buf].buftype) then
             local result = wipe_buffer(buf)
             if result == "written" then written = written + 1 end
             if result == "kept" then kept = kept + 1 end
@@ -629,10 +636,12 @@ function M.close_all_hidden_buffers()
         visible_buffers[buf] = true
     end
 
+    -- 터미널 버퍼는 실행 중인 작업이라 건드리지 않는다.
+    local excluded_buftypes = { "nofile", "terminal" }
     local written, kept = 0, 0
     for _, bufinfo in ipairs(listed_buffers) do
         local buf = bufinfo.bufnr
-        if not visible_buffers[buf] then
+        if not visible_buffers[buf] and not vim.tbl_contains(excluded_buftypes, vim.bo[buf].buftype) then
             local result = wipe_buffer(buf)
             if result == "written" then written = written + 1 end
             if result == "kept" then kept = kept + 1 end
@@ -647,7 +656,7 @@ NavBuffAfterCleaning = M.nav_buff_after_cleaning
 NavBuffAfterCleaningExceptCurrentTabShowing = M.nav_buff_except_current_tab
 BufferNextDropLast = M.buffer_next_drop_last
 BufferNextDropLastForce = function() M.buffer_next_drop_last(true) end
-CloseOtherBuffersInCurrentTab = M.close_other_buffers_in_tab
+KeepCurrentBufferOnly = M.keep_current_buffer_only
 TabOnlyAndCloseHiddenBuffers = M.tab_only_close_hidden
 ManageBuffer_ge = M.ge
 HasUnnamedBuffer = M.has_unnamed_buffer

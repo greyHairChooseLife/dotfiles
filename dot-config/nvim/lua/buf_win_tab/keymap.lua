@@ -47,31 +47,23 @@ end)
 -- Save & Quit
 map("n", "ge", ManageBuffer_ge)
 map("n", "gE", ManageBuffer_gE)
--- Etc
-map({ "n", "v" }, "<A-Enter><Space>", function()
+-- Cleanup: what stays when you are done with a tab
+-- <A-Enter><Enter> / <A-Enter><A-Enter>  keep current buffer only (this tab)
+-- <A-Enter>h                            clear hidden buffers (all tabs)
+-- <A-Enter>t                            keep this tab only
+local function keep_current_buffer_only()
     local utils = require("utils")
     local is_tree_visible = utils.tree:is_visible()
 
-    CloseOtherBuffersInCurrentTab()
+    KeepCurrentBufferOnly()
 
     if is_tree_visible then utils.tree:open() end
-end)
-map({ "n", "v" }, "<A-Enter><A-Space>", function()
-    local utils = require("utils")
-    local is_tree_visible = utils.tree:is_visible()
-
-    CloseOtherBuffersInCurrentTab()
-
-    if is_tree_visible then utils.tree:open() end
-end)
-map({ "n", "v" }, "<A-Enter><A-Enter>", function()
-    -- it will not close nvim-tree
-    Close_all_hidden_buffers()
-end)
-map({ "n", "v" }, "<A-Enter><Enter>", function()
-    -- it will not close nvim-tree
-    Close_all_hidden_buffers()
-end)
+end
+map({ "n", "v" }, "<A-Enter><Enter>", keep_current_buffer_only, { desc = "keep current buffer only" })
+map({ "n", "v" }, "<A-Enter><A-Enter>", keep_current_buffer_only, { desc = "keep current buffer only" })
+map({ "n", "v" }, "<A-Enter>h", Close_all_hidden_buffers, { desc = "clear hidden buffers (all tabs)" })
+map({ "n", "v" }, "<A-Enter>t", TabOnlyAndCloseHiddenBuffers, { desc = "keep this tab only" })
+require("which-key").add({ { "<A-Enter>", group = "󰅌  Cleanup", mode = { "n", "v" } } })
 
 ---------------------------------------------------------------------------------------------------------------------------------- WINDOW
 -- New ( horizontal / vertical )
@@ -118,8 +110,6 @@ map("n", "<A-7>", "7gt")
 map("n", "<A-8>", "8gt")
 map("n", "<A-9>", "9gt")
 -- Etc
-map({ "n", "v" }, "<A-Enter>t", TabOnlyAndCloseHiddenBuffers)
-map({ "n", "v" }, "<A-Enter><A-t>", TabOnlyAndCloseHiddenBuffers)
 
 local wk_map = require("utils").wk_map
 -- MEMO:: Split Buffer
