@@ -1,9 +1,10 @@
 local utils = require("utils")
 
 local NAME_PREFIX = "Term: "
--- winbar: 3-cell gutter padding (matches the number column), then the terminal
--- icon and the buffer name without the `Term: ` prefix
-local WINBAR = "%#TermWinBar#   %#TermWinBarIcon#󰆍 %#TermWinBar#%{v:lua.TerminalDisplayName()} "
+-- floating terminal winbar: 3-cell gutter padding (matches the number column),
+-- then the terminal name without the `Term: ` prefix. Non-floating terminals
+-- use the lualine statusline extension instead.
+local FLOAT_WINBAR = "%#TermWinBar#   %{v:lua.TerminalDisplayName()} "
 local TERM_WINHIGHLIGHT = "Normal:TerminalNormal,FoldColumn:TerminalSignColumn,SignColumn:TerminalSignColumn,EndOfBuffer:TerminalEOB,LineNr:TerminalLineNr,CursorLineNr:TerminalLineNr,FloatBorder:TerminalFloatBorder"
 local TERM_SIGNCOLUMN = "no"
 local TERM_NUMBER = true
@@ -175,12 +176,14 @@ local function save_terminal_window_state(win)
         winhighlight = ""
     end
     local winbar = vim.wo[win].winbar
-    if winbar == WINBAR then
+    if winbar == FLOAT_WINBAR then
         winbar = ""
     end
+    local is_float = vim.api.nvim_win_get_config(win).relative ~= ""
     vim.w[win].builtin_terminal_saved = {
         winhighlight = winhighlight,
         winbar = winbar,
+        applied_winbar = is_float and FLOAT_WINBAR or "",
         signcolumn = inherited_or(vim.wo[win].signcolumn, TERM_SIGNCOLUMN, vim.go.signcolumn),
         number = inherited_or(vim.wo[win].number, TERM_NUMBER, vim.go.number),
         relativenumber = inherited_or(vim.wo[win].relativenumber, TERM_RELATIVENUMBER, vim.go.relativenumber),
@@ -195,7 +198,7 @@ local function restore_terminal_window(win)
         -- a new window split from a terminal can inherit a subset of its
         -- window-local options; statuscolumn is the reliable signature
         local terminalish = vim.wo[win].winhighlight == TERM_WINHIGHLIGHT
-            or vim.wo[win].winbar == WINBAR
+            or vim.wo[win].winbar == FLOAT_WINBAR
             or vim.wo[win].statuscolumn == TERM_STATUSCOLUMN
         if not terminalish then
             return
@@ -203,7 +206,7 @@ local function restore_terminal_window(win)
         if vim.wo[win].winhighlight == TERM_WINHIGHLIGHT then
             set_local(win, "winhighlight", "")
         end
-        if vim.wo[win].winbar == WINBAR then
+        if vim.wo[win].winbar == FLOAT_WINBAR then
             set_local(win, "winbar", "")
         end
         if vim.wo[win].signcolumn == TERM_SIGNCOLUMN then
@@ -230,7 +233,7 @@ local function restore_terminal_window(win)
     if vim.wo[win].winhighlight == TERM_WINHIGHLIGHT then
         set_local(win, "winhighlight", saved.winhighlight)
     end
-    if vim.wo[win].winbar == WINBAR then
+    if vim.wo[win].winbar == saved.applied_winbar then
         set_local(win, "winbar", saved.winbar)
     end
     if vim.wo[win].signcolumn == TERM_SIGNCOLUMN then
@@ -269,7 +272,8 @@ function ApplyTerminalWindow(win)
     set_local(win, "signcolumn", TERM_SIGNCOLUMN)
     set_local(win, "statuscolumn", TERM_STATUSCOLUMN)
     set_local(win, "winhighlight", TERM_WINHIGHLIGHT)
-    set_local(win, "winbar", WINBAR)
+    local is_float = vim.api.nvim_win_get_config(win).relative ~= ""
+    set_local(win, "winbar", is_float and FLOAT_WINBAR or "")
 end
 
 local function refresh_terminal_window(win)
@@ -299,6 +303,9 @@ vim.api.nvim_create_autocmd("TermOpen", {
     group = augroup,
     callback = function(ev)
         auto_name(ev.buf, 0)
+        -- cover every terminal buffer, including unnamed ones without ft=terminal
+        vim.keymap.set("n", "<Tab>", function() TermNavigate("next") end, { buffer = ev.buf })
+        vim.keymap.set("n", "<S-Tab>", function() TermNavigate("prev") end, { buffer = ev.buf })
         -- terminal startup can overwrite window-local options set during TermOpen
         vim.schedule(function()
             if not vim.api.nvim_buf_is_valid(ev.buf) then

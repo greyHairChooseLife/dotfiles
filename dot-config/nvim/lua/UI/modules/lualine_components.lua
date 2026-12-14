@@ -206,27 +206,31 @@ function M.fill_color2(fgColor, bgColor, left, right, padding)
     }
 end
 
--- Terminal statusline is an empty bar in the terminal background: the name and
--- the nvim-terminal indicator live in the winbar only.
+-- Terminal name chip: filled on the active window, muted term_bg chip when inactive
+local function terminal_name()
+    return TerminalDisplayName()
+end
+
 M.my_terminal = {
     filetypes = { "terminal" },
     sections = {
         lualine_a = {
             {
-                function() return string.rep(" ", vim.api.nvim_win_get_width(0)) end,
-                color = { bg = M.colors.term_bg, fg = M.colors.term_bg },
-                padding = { left = 0, right = 0 },
+                terminal_name,
+                color = { bg = M.colors.greenbg, fg = M.colors.fg_on_chip, gui = "bold" },
+                padding = { left = 2, right = 2 },
             },
         },
     },
     inactive_sections = {
         lualine_a = {
             {
-                function() return string.rep(" ", vim.api.nvim_win_get_width(0)) end,
-                color = { bg = M.colors.term_bg, fg = M.colors.term_bg },
-                padding = { left = 0, right = 0 },
+                terminal_name,
+                color = { bg = M.colors.term_bg, fg = M.colors.greenbg, gui = "bold,italic" },
+                padding = { left = 2, right = 2 },
             },
         },
+        lualine_b = M.fill_color(M.colors.term_bg),
     },
 }
 
