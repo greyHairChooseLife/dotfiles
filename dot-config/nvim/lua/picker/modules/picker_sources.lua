@@ -293,10 +293,10 @@ local log_config = {
         },
     },
 }
-M.git_log = function() snp.git_log(log_config) end
+M.git_log = function(opts) snp.git_log(vim.tbl_deep_extend("force", log_config, opts or {})) end
 M.git_log_line = function() snp.git_log_line(log_config) end
 M.git_log_file = function() snp.git_log_file(log_config) end
-M.git_diff = function() snp.git_diff() end
+M.git_diff = function(opts) snp.git_diff(opts or {}) end
 M.git_stash = function()
     local config = {
         auto_close = false, -- 자식 picker(파일 목록)를 열 때 부모가 닫히지 않도록 (git log와 동일)
@@ -502,7 +502,7 @@ M.qflist = function()
 end
 
 -- MEMO: GREP
-M.grep = function() snp.grep(config) end
+M.grep = function() snp.grep() end
 M.grep_visual = function()
     local config = { on_show = function() vim.api.nvim_put({ g_utils.get_visual_text() .. " " }, "c", true, true) end }
     snp.grep(config)

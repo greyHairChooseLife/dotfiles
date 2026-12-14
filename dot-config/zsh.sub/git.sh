@@ -86,7 +86,7 @@ gd() {
 }
 
 alias gdv='vi -c "lua require(\"snacks\").picker.git_diff({ layout = { fullscreen = true } })"'
-alias glv='vi -c "lua require(\"picker.modules.picker_sources\").git_log()"'
+alias glv='vi -c "lua require(\"picker.modules.picker_sources\").git_log({ layout = { fullscreen = true } })"'
 
 alias gst='git stash'
 alias gls='git log --oneline --simplify-by-decoration --all'
