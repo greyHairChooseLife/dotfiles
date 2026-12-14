@@ -1,20 +1,15 @@
 vim.cmd("startinsert")
 
--- gui
-vim.api.nvim_set_hl(0, "TermBufferHighlight", { bg = "#0c0c0c" })
-vim.api.nvim_set_hl(0, "TermBufferEOB", { fg = "#0c0c0c" })
-vim.cmd("setlocal winhighlight=Normal:TermBufferHighlight,SignColumn:TermBufferHighlight,EndOfBuffer:TermBufferEOB")
-vim.opt_local.number = false
-vim.opt_local.relativenumber = false
-vim.opt_local.signcolumn = "no"
-
+-- window look, winbar, highlights are applied by builtin_terminal/function.lua
 -- keymap
 vim.keymap.set("n", "gq", "<Cmd>q<CR>", { buffer = true }) -- 버퍼는 종료하지 않는다. (e)xit으로 종료할 수 있다.
 vim.keymap.set("n", "cc", [[i<C-u>]], { buffer = true })
+vim.keymap.set("n", "<Tab>", function() TermNavigate("next") end, { buffer = true })
+vim.keymap.set("n", "<S-Tab>", function() TermNavigate("prev") end, { buffer = true })
+vim.keymap.set("n", "<C-r>", RenameCurrentTerminal, { buffer = true })
 -- NEW WINDOW & TAB
 vim.keymap.set("t", "<A-x>", "<Cmd>rightbelow new<CR>", { buffer = true })
 vim.keymap.set("t", "<A-v>", "<Cmd>vnew<CR>", { buffer = true })
-vim.keymap.set("t", "<A-t>", NewTabWithPrompt, { buffer = true })
 vim.keymap.set("t", "<A-r>", RenameCurrentTab, { buffer = true })
 vim.keymap.set("t", "<A-C-]>", MoveTabRight, { buffer = true })
 vim.keymap.set("t", "<A-C-[>", MoveTabLeft, { buffer = true })

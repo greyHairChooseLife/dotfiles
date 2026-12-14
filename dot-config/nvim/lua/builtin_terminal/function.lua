@@ -1,83 +1,396 @@
 local utils = require("utils")
 
-function OpenOrFocusTerm()
-    -- Step 0: 기존에 "Term: "으로 시작하는 이름을 가진 터미널 버퍼가 있다면 아래와 같이 Early Return
-    local CB = {} -- current buffer
-    CB.number = vim.fn.bufnr()
-    CB.name = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(CB.number), ":t")
-    CB.info = vim.fn.getbufinfo(CB.number)[1]
+local NAME_PREFIX = "Term: "
+-- winbar: terminal icon (nvim internal terminal), then the buffer name
+local WINBAR = "%#TermWinBarIcon# 󰆍  %#TermWinBar# %{v:lua.TerminalDisplayName()} "
 
-    if CB.name:find("Term: ") and CB.info.variables and CB.info.variables.terminal_job_id then
-        local input = vim.fn.input("Change name: ")
-        if input ~= "" then
-            vim.api.nvim_buf_set_name(CB.number, "Term: " .. input)
-            utils.print_in_time("Changed to: " .. input, 1.5)
-        else
-            utils.print_in_time("Canceled", 0.5)
+local augroup = vim.api.nvim_create_augroup("BuiltinTerminal", { clear = true })
+
+local function buf_basename(buf)
+    return vim.fn.fnamemodify(vim.api.nvim_buf_get_name(buf), ":t")
+end
+
+local function term_name(buf)
+    local name = buf_basename(buf)
+    if name:sub(1, #NAME_PREFIX) == NAME_PREFIX then
+        return name
+    end
+end
+
+function IsTermBuffer(buf)
+    buf = (buf == nil or buf == 0) and vim.api.nvim_get_current_buf() or buf
+    return vim.api.nvim_buf_is_valid(buf) and vim.bo[buf].buftype == "terminal" and term_name(buf) ~= nil
+end
+
+local function find_buf_by_name(name)
+    for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+        if vim.api.nvim_buf_is_valid(buf) and buf_basename(buf) == name then
+            return buf
         end
-        return -- 입력값 없이 입력 또는 ESC를 누른 경우, 함수 종료
-    elseif CB.name:find("Term: ") and CB.info.variables and not CB.info.variables.terminal_job_id then
-        vim.cmd("term bash")
-        vim.cmd("bdelete" .. CB.number) -- :trem은 새로운 버퍼를 생성하므로 기존 버퍼를 삭제한다. 그렇지 않으면 버퍼 이름 중복으로 에러가 발생한다.
-        local new_bufnr = vim.fn.bufnr()
+    end
+end
 
-        -- vim.schedule을 사용해 이름 설정을 지연하여 터미널 초기화 후 실행
+local function next_term_name()
+    for i = 1, 999 do
+        local name = NAME_PREFIX .. i
+        if not find_buf_by_name(name) then
+            return name
+        end
+    end
+end
+
+local function job_alive(buf)
+    local id = vim.b[buf].terminal_job_id
+    if not id then
+        return false
+    end
+    -- jobpid() throws E900 once the channel is gone
+    local ok, pid = pcall(vim.fn.jobpid, id)
+    return ok and pid ~= 0
+end
+
+-- /proc files report size 0, so read a fixed window instead of fstat().size
+local function proc_args(pid)
+    local fd = vim.uv.fs_open("/proc/" .. pid .. "/cmdline", "r", 0)
+    if not fd then
+        return nil
+    end
+    local data = vim.uv.fs_read(fd, 4096, 0)
+    vim.uv.fs_close(fd)
+    if not data or data == "" then
+        return nil
+    end
+    return vim.split((data:gsub("%z+$", "")), "%z")
+end
+
+local function proc_args_of(buf)
+    local id = vim.b[buf] and vim.b[buf].terminal_job_id
+    if not id then
+        return nil
+    end
+    local ok, pid = pcall(vim.fn.jobpid, id)
+    if not ok or pid == 0 then
+        return nil
+    end
+    return proc_args(pid)
+end
+
+-- Only a bare shell (`:term`) counts as a named terminal. Commands such as
+-- `bash -c ...` (fzf pickers, RunCommandsWithTermBuffer, compile jobs) stay
+-- unnamed so they do not enter the `Term: ` buffer set.
+local function is_plain_shell_args(args)
+    if not args or #args ~= 1 then
+        return false
+    end
+    local base = vim.fn.fnamemodify((args[1]:gsub("^-", "")), ":t")
+    local known = { sh = true, bash = true, zsh = true, fish = true, dash = true, ksh = true }
+    return known[base] == true or base == vim.fn.fnamemodify((vim.o.shell:gsub("^-", "")), ":t")
+end
+
+-- /proc is not always ready when TermOpen fires, so retry briefly until the
+-- command line is readable.
+local function auto_name(buf, attempt)
+    attempt = attempt or 0
+    if not vim.api.nvim_buf_is_valid(buf) or vim.b[buf].term_no_auto_name then
+        return
+    end
+    if vim.bo[buf].buftype ~= "terminal" then
+        return
+    end
+    local named = term_name(buf)
+    if named and vim.bo[buf].filetype == "terminal" then
+        return
+    end
+    local args = proc_args_of(buf)
+    if not args or not is_plain_shell_args(args) then
+        -- before exec, /proc/<pid>/cmdline may still show the parent nvim
+        -- command line, so keep retrying briefly instead of giving up
+        if attempt < 25 then
+            vim.defer_fn(function() auto_name(buf, attempt + 1) end, 20)
+        end
+        return
+    end
+    if not named then
+        pcall(vim.api.nvim_buf_set_name, buf, next_term_name())
+    end
+    if vim.bo[buf].filetype == "" then
+        vim.bo[buf].filetype = "terminal"
+    end
+end
+
+function TerminalDisplayName()
+    local buf = vim.api.nvim_get_current_buf()
+    if vim.bo[buf].buftype ~= "terminal" then
+        return ""
+    end
+    local name = term_name(buf)
+    if name then
+        return name
+    end
+    local title = vim.b[buf].term_title
+    if title and title ~= "" then
+        return title
+    end
+    -- default terminal names look like "term://cwd//1234:bash"
+    return (buf_basename(buf):gsub("^%d+:", ""))
+end
+
+-- Window-local options do not stick when the same terminal buffer is shown in
+-- another window later, so this runs from FileType and BufWinEnter.
+function ApplyTerminalWindow(win)
+    win = (win == nil or win == 0) and vim.api.nvim_get_current_win() or win
+    if not vim.api.nvim_win_is_valid(win) then
+        return
+    end
+    local buf = vim.api.nvim_win_get_buf(win)
+    if vim.bo[buf].buftype ~= "terminal" then
+        return
+    end
+    vim.wo[win].number = false
+    vim.wo[win].relativenumber = false
+    vim.wo[win].signcolumn = "no"
+    vim.wo[win].winhighlight = "Normal:TerminalNormal,FoldColumn:TerminalSignColumn,SignColumn:TerminalSignColumn,EndOfBuffer:TerminalEOB"
+    vim.wo[win].winbar = WINBAR
+end
+
+vim.api.nvim_create_autocmd("TermOpen", {
+    group = augroup,
+    callback = function(ev)
+        auto_name(ev.buf, 0)
+        -- terminal startup can overwrite window-local options set during TermOpen
         vim.schedule(function()
-            vim.api.nvim_buf_set_name(new_bufnr, CB.name)
-            vim.bo[new_bufnr].filetype = "terminal"
-            -- vim.keymap.set('t', '<esc>', [[<C-\><C-n>]], {buffer = new_bufnr})
+            if not vim.api.nvim_buf_is_valid(ev.buf) then
+                return
+            end
+            for _, win in ipairs(vim.api.nvim_list_wins()) do
+                if vim.api.nvim_win_get_buf(win) == ev.buf then
+                    ApplyTerminalWindow(win)
+                end
+            end
         end)
+    end,
+})
+
+vim.api.nvim_create_autocmd("FileType", {
+    group = augroup,
+    pattern = "terminal",
+    callback = function() ApplyTerminalWindow(0) end,
+})
+
+vim.api.nvim_create_autocmd("BufWinEnter", {
+    group = augroup,
+    callback = function(ev)
+        if vim.bo[ev.buf].buftype == "terminal" then
+            ApplyTerminalWindow(0)
+        end
+    end,
+})
+
+vim.api.nvim_create_autocmd("WinEnter", {
+    group = augroup,
+    callback = function()
+        local win = vim.api.nvim_get_current_win()
+        if vim.bo[vim.api.nvim_win_get_buf(win)].buftype == "terminal" then
+            ApplyTerminalWindow(win)
+        end
+    end,
+})
+
+local function prompt_rename(buf, on_done)
+    local current = term_name(buf)
+    local default = current and current:sub(#NAME_PREFIX + 1) or ""
+    Snacks.input.input({
+        prompt = "Term name",
+        default = default,
+    }, function(value)
+        if value and value ~= "" then
+            value = vim.trim((value:gsub("^Term:%s*", "")))
+            if value == "" or value:find("/", 1, true) then
+                vim.notify("Invalid terminal name", vim.log.levels.WARN)
+            else
+                local new_name = NAME_PREFIX .. value
+                local existing = find_buf_by_name(new_name)
+                if existing and existing ~= buf then
+                    vim.notify("Terminal name already exists: " .. new_name, vim.log.levels.WARN)
+                else
+                    local ok, err = pcall(vim.api.nvim_buf_set_name, buf, new_name)
+                    if not ok then
+                        vim.notify("Rename failed: " .. tostring(err), vim.log.levels.ERROR)
+                    end
+                end
+            end
+        end
+        if on_done then
+            on_done()
+        end
+    end)
+end
+
+function RenameCurrentTerminal()
+    local buf = vim.api.nvim_get_current_buf()
+    if not IsTermBuffer(buf) then
+        vim.notify("Current buffer is not a named terminal", vim.log.levels.WARN)
+        return
+    end
+    prompt_rename(buf)
+end
+
+function NewTermInCurrentWindow()
+    local win = vim.api.nvim_get_current_win()
+    vim.cmd("term")
+    local buf = vim.api.nvim_get_current_buf()
+    local function open_prompt(tries)
+        if not vim.api.nvim_buf_is_valid(buf) then
+            return
+        end
+        if not term_name(buf) and tries > 0 then
+            vim.defer_fn(function() open_prompt(tries - 1) end, 20)
+            return
+        end
+        prompt_rename(buf, function()
+            vim.schedule(function()
+                if vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == buf then
+                    vim.api.nvim_set_current_win(win)
+                    vim.cmd.startinsert()
+                end
+            end)
+        end)
+    end
+    open_prompt(25)
+end
+
+function TermNavigate(direction)
+    local terms = {}
+    for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+        if
+            vim.api.nvim_buf_is_valid(buf)
+            and vim.api.nvim_buf_is_loaded(buf)
+            and vim.bo[buf].buflisted
+            and IsTermBuffer(buf)
+        then
+            terms[#terms + 1] = buf
+        end
+    end
+    if #terms == 0 then
         return
     end
 
-    -- Step 1: ex 커맨드 라인에서 사용자 입력 요청
-    local input = vim.fn.input("Term: ")
-    if input == "" then
-        -- 입력이 없거나 ESC를 누른 경우, 함수 종료
-        return
-    end
-
-    -- Step 2: 입력된 이름을 가진 버퍼가 있는지 확인
-    local term_name = "Term: " .. input
-    local existing_buf = nil
-
-    for _, bufnr in ipairs(vim.api.nvim_list_bufs()) do
-        -- 버퍼 이름에서 basename만 추출하여 비교
-        local buf_name = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(bufnr), ":t")
-        if buf_name == term_name then
-            existing_buf = bufnr
+    local current_win = vim.api.nvim_get_current_win()
+    local current = vim.api.nvim_get_current_buf()
+    local idx = 0
+    for i, buf in ipairs(terms) do
+        if buf == current then
+            idx = i
             break
         end
     end
+    if idx == 0 then
+        idx = direction == "prev" and 1 or #terms
+    end
 
-    if existing_buf then
-        -- 이미 동일한 이름을 가진 버퍼가 있을 경우
-        local is_visible = false
-        for _, win in ipairs(vim.api.nvim_list_wins()) do
-            if vim.api.nvim_win_get_buf(win) == existing_buf then
-                -- 해당 버퍼가 열려 있는 윈도우로 포커스 이동
-                vim.api.nvim_set_current_win(win)
-                is_visible = true
+    local step = direction == "prev" and -1 or 1
+    for _ = 1, #terms do
+        idx = ((idx - 1 + step) % #terms) + 1
+        local buf = terms[idx]
+        local visible = false
+        for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+            if win ~= current_win and vim.api.nvim_win_get_buf(win) == buf then
+                visible = true
                 break
             end
         end
-        if not is_visible then
-            -- 버퍼가 존재하지만, 윈도우에 로드되어 있지 않은 경우 로드
-            vim.cmd("buffer " .. existing_buf)
+        if not visible then
+            vim.api.nvim_win_set_buf(current_win, buf)
+            utils.print_in_time("  Term .. [" .. idx .. "/" .. #terms .. "]", 1.5)
+            return
         end
-        return -- 이미 열린 버퍼로 이동했으므로 함수 종료
     end
+end
 
-    -- Step 3: 터미널 버퍼 생성 후 이름 설정
-    vim.cmd("term") -- 새로운 터미널 버퍼 생성
-    local term_bufnr = vim.api.nvim_get_current_buf() -- 새로 생성된 터미널 버퍼 ID 저장
+local float_buf
+local float_win
 
-    -- vim.schedule을 사용해 이름 설정을 지연하여 터미널 초기화 후 실행
-    vim.schedule(function()
-        vim.api.nvim_buf_set_name(term_bufnr, term_name)
-        vim.bo[term_bufnr].filetype = "terminal"
-        -- vim.keymap.set('t', '<esc>', [[<C-\><C-n>]], {buffer = term_bufnr}) -- TermOpen같은 autocmd 이벤트로 달아버리면 fugitive git push -p 로 생성된 터미널 버퍼에서 불편함을 초래한다.
-    end)
+local function float_config()
+    local cols, lines = vim.o.columns, vim.o.lines
+    local width = math.min(cols, math.max(80, cols - 20))
+    local height = math.min(lines, math.max(20, lines - 10))
+    return {
+        relative = "editor",
+        width = width,
+        height = height,
+        col = math.floor((cols - width) / 2),
+        row = math.floor((lines - height) / 2),
+        style = "minimal",
+        border = "none",
+    }
+end
+
+local function close_float()
+    if float_win and vim.api.nvim_win_is_valid(float_win) then
+        vim.cmd.stopinsert()
+        vim.api.nvim_win_close(float_win, false)
+    end
+    float_win = nil
+end
+
+local function spawn_float(name)
+    local buf = vim.api.nvim_create_buf(false, true)
+    vim.bo[buf].buflisted = true
+    local win = vim.api.nvim_open_win(buf, true, float_config())
+    if name then
+        -- jobstart(term=true) overwrites the buffer name, so set it afterwards
+        vim.b[buf].term_no_auto_name = true
+    end
+    local job = vim.fn.jobstart({ vim.o.shell }, { term = true })
+    if job <= 0 then
+        vim.notify("Failed to start terminal", vim.log.levels.ERROR)
+        vim.api.nvim_win_close(win, true)
+        vim.api.nvim_buf_delete(buf, { force = true })
+        return
+    end
+    if name then
+        if not pcall(vim.api.nvim_buf_set_name, buf, name) then
+            vim.b[buf].term_no_auto_name = nil
+            auto_name(buf, 0)
+        end
+    end
+    if vim.bo[buf].filetype == "" then
+        vim.bo[buf].filetype = "terminal"
+    end
+    ApplyTerminalWindow(win)
+    vim.api.nvim_create_autocmd("TermClose", {
+        group = augroup,
+        buffer = buf,
+        once = true,
+        callback = function()
+            if float_win and vim.api.nvim_win_is_valid(float_win) and vim.api.nvim_win_get_buf(float_win) == buf then
+                vim.api.nvim_win_close(float_win, false)
+                float_win = nil
+            end
+        end,
+    })
+    vim.cmd.startinsert()
+    return buf, win
+end
+
+function ToggleFloatTerm()
+    if float_win and vim.api.nvim_win_is_valid(float_win) then
+        close_float()
+        return
+    end
+    float_win = nil
+    if not (float_buf and vim.api.nvim_buf_is_valid(float_buf)) then
+        float_buf = nil
+        float_buf, float_win = spawn_float(nil)
+    elseif not job_alive(float_buf) then
+        local name = term_name(float_buf)
+        vim.api.nvim_buf_delete(float_buf, { force = true })
+        float_buf, float_win = spawn_float(name)
+    else
+        float_win = vim.api.nvim_open_win(float_buf, true, float_config())
+        ApplyTerminalWindow(float_win)
+        vim.cmd.startinsert()
+    end
 end
 
 local function get_c_compile_info()
@@ -109,40 +422,65 @@ local function get_c_compile_info()
     }
 end
 
+local function open_compile_float(width_ratio, height_ratio)
+    local cols, lines = vim.o.columns, vim.o.lines
+    local width = math.max(1, math.floor(cols * width_ratio))
+    local height = math.max(1, math.floor(lines * height_ratio))
+    local buf = vim.api.nvim_create_buf(false, true)
+    vim.b[buf].term_no_auto_name = true
+    local win = vim.api.nvim_open_win(buf, true, {
+        relative = "editor",
+        width = width,
+        height = height,
+        col = math.floor((cols - width) / 2),
+        row = math.floor((lines - height) / 2),
+        style = "minimal",
+        border = "solid",
+    })
+    return buf, win
+end
+
 function CompileAndRun()
     local info = get_c_compile_info()
     if not info then return end
-    local Terminal = require("toggleterm.terminal").Terminal
-    local term = Terminal:new({
-        direction = "float",
-        close_on_exit = false,
-        hidden = true,
-        cmd = info.compile_cmd .. " && " .. info.exe_path,
-        float_opts = {
-            border = "solid",
-            width = math.floor(vim.o.columns * 0.4),
-            col = math.floor(vim.o.columns * 0.5),
-            winblend = 0,
-        },
-    })
-    term:toggle()
+    local buf, win = open_compile_float(0.4, 0.8)
+    local job = vim.fn.jobstart({ vim.o.shell, "-c", info.compile_cmd .. " && " .. info.exe_path }, { term = true })
+    if job <= 0 then
+        vim.notify("Failed to start compile job", vim.log.levels.ERROR)
+        vim.api.nvim_win_close(win, true)
+        vim.api.nvim_buf_delete(buf, { force = true })
+        return
+    end
+    vim.bo[buf].filetype = "terminal"
+    ApplyTerminalWindow(win)
+    vim.cmd.startinsert()
 end
 
 function TypeCompilecommand()
     local info = get_c_compile_info()
     if not info then return end
-    local Terminal = require("toggleterm.terminal").Terminal
-    local term = Terminal:new({
-        direction = "float",
-        close_on_exit = true,
-        hidden = true,
-        float_opts = {
-            border = "solid",
-            width = math.floor(vim.o.columns * 0.3),
-            height = math.floor(vim.o.lines * 0.2),
-            winblend = 0,
-        },
+    local buf, win = open_compile_float(0.3, 0.2)
+    local job = vim.fn.jobstart({ vim.o.shell }, {
+        term = true,
+        on_exit = function()
+            vim.schedule(function()
+                if vim.api.nvim_win_is_valid(win) then
+                    pcall(vim.api.nvim_win_close, win, true)
+                end
+                if vim.api.nvim_buf_is_valid(buf) then
+                    pcall(vim.api.nvim_buf_delete, buf, { force = true })
+                end
+            end)
+        end,
     })
-    term:toggle()
-    term:send(info.compile_cmd, false)
+    if job <= 0 then
+        vim.notify("Failed to start compile job", vim.log.levels.ERROR)
+        vim.api.nvim_win_close(win, true)
+        vim.api.nvim_buf_delete(buf, { force = true })
+        return
+    end
+    vim.bo[buf].filetype = "terminal"
+    ApplyTerminalWindow(win)
+    vim.api.nvim_chan_send(job, info.compile_cmd .. "\r")
+    vim.cmd.startinsert()
 end

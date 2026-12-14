@@ -94,7 +94,6 @@ map("n", "<A-S-Up>", "<cmd>horizontal resize +8<CR>", {})
 
 ---------------------------------------------------------------------------------------------------------------------------------- TABS
 -- New / Rename / Swap Position
-map("n", "<A-t>", NewTabWithPrompt)
 map("n", "<A-r>", RenameCurrentTab)
 map("n", "<A-C-]>", MoveTabRight)
 map("n", "<A-C-[>", MoveTabLeft)

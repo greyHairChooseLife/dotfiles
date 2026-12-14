@@ -22,6 +22,7 @@ end
 
 ---@class selectTabAndOpenOpts
 ---@field source_file_path? string file path to open. Or just current buffer
+---@field source_bufnr? integer buffer number to open instead of a file path
 ---@field quit_current_window? boolean|nil quit prev
 ---@field on_complete? function called after selection is handled
 ---@param opts selectTabAndOpenOpts?
@@ -39,11 +40,15 @@ M.selectTabAndOpen = function(opts)
             if tab_id then
                 if opts.quit_current_window then vim.cmd("quit") end
                 vim.cmd(tab_id .. "tabnext")
-                local escaped_path = vim.fn.fnameescape(file_path)
-                local ok, err = pcall(vim.cmd, "vsplit " .. escaped_path)
-                if not ok then
-                    vim.notify("Error opening file in selected tab: " .. err, vim.log.levels.ERROR)
-                    pcall(vim.fn.delete, file_path)
+                if opts.source_bufnr then
+                    vim.cmd("vsplit | buffer " .. opts.source_bufnr)
+                else
+                    local escaped_path = vim.fn.fnameescape(file_path)
+                    local ok, err = pcall(vim.cmd, "vsplit " .. escaped_path)
+                    if not ok then
+                        vim.notify("Error opening file in selected tab: " .. err, vim.log.levels.ERROR)
+                        pcall(vim.fn.delete, file_path)
+                    end
                 end
             end
         end

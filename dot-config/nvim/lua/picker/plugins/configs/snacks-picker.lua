@@ -505,8 +505,39 @@ end
 ---@param count integer
 local function notify_skipped(count)
     if count > 0 then
-        vim.notify("Skipped " .. count .. " item(s) without a file path", vim.log.levels.WARN, { render = "minimal" })
+        vim.notify("Skipped " .. count .. " item(s) without a file path or buffer", vim.log.levels.WARN, { render = "minimal" })
     end
+end
+
+--- Terminal buffer items also carry `_path` (the terminal buffer name is
+--- turned into a path by snacks), so they must use the buffer itself.
+---@param item table
+---@return boolean
+local function is_term_item(item)
+    return item.buf ~= nil and vim.api.nvim_buf_is_valid(item.buf) and vim.bo[item.buf].buftype == "terminal"
+end
+
+--- Open one picker item in a split or tab. Terminal items and buffer-only
+--- sources use `item.buf`; other items use their file path.
+---@param split_cmd "split"|"vsplit"|"tabnew"
+---@return boolean opened
+local function open_item(split_cmd, item)
+    if is_term_item(item) or (not item._path and item.buf) then
+        if split_cmd == "split" then
+            vim.cmd("sbuffer " .. item.buf)
+        elseif split_cmd == "vsplit" then
+            vim.cmd("vsplit | buffer " .. item.buf)
+        else
+            vim.cmd("tabnew | buffer " .. item.buf)
+        end
+        return true
+    end
+    if item._path then
+        vim.cmd(split_cmd .. " " .. item._path)
+        setPostIfPossible(item)
+        return true
+    end
+    return false
 end
 
 -- Layouts to cycle with <a-l>, in order. Names resolve against the `layouts`
@@ -559,10 +590,7 @@ local actions = {
         for _, item in ipairs(items) do
             if is_help_item(item) then
                 open_help_in_split("split", item)
-            elseif item._path then
-                vim.cmd("split " .. item._path)
-                setPostIfPossible(item)
-            else
+            elseif not open_item("split", item) then
                 skipped = skipped + 1
             end
             cursor = cursor or g_util.save_cursor_position()
@@ -585,10 +613,7 @@ local actions = {
         for _, item in ipairs(items) do
             if is_help_item(item) then
                 open_help_in_split("vsplit", item)
-            elseif item._path then
-                vim.cmd("vsplit " .. item._path)
-                setPostIfPossible(item)
-            else
+            elseif not open_item("vsplit", item) then
                 skipped = skipped + 1
             end
             cursor = cursor or g_util.save_cursor_position()
@@ -616,15 +641,14 @@ local actions = {
                 else
                     open_help_in_split("vsplit", item)
                 end
-            elseif not item._path then
-                skipped = skipped + 1
             elseif not cursor then
-                vim.cmd("tabnew " .. item._path)
-                setPostIfPossible(item)
-                cursor = g_util.save_cursor_position()
-            else
-                vim.cmd("vsplit " .. item._path)
-                setPostIfPossible(item)
+                if open_item("tabnew", item) then
+                    cursor = g_util.save_cursor_position()
+                else
+                    skipped = skipped + 1
+                end
+            elseif not open_item("vsplit", item) then
+                skipped = skipped + 1
             end
         end
         notify_skipped(skipped)
@@ -661,23 +685,26 @@ local actions = {
                 return
             end
             local path = item._path
-            if not path then
+            local use_buf = is_term_item(item) or not path
+            local bufnr = use_buf and item.buf or nil
+            local file_path = (not use_buf) and path or nil
+            if not file_path and not bufnr then
                 skipped = skipped + 1
                 return process_item(idx + 1)
             end
             if not cursor then
                 require("buf_win_tab.modules.select_tab").selectTabAndOpen({
-                    source_file_path = path,
+                    source_file_path = file_path,
+                    source_bufnr = bufnr,
                     on_complete = function()
                         picker:close()
-                        setPostIfPossible(item)
+                        if file_path then setPostIfPossible(item) end
                         cursor = g_util.save_cursor_position()
                         process_item(idx + 1)
                     end,
                 })
             else
-                vim.cmd("vsplit " .. path)
-                setPostIfPossible(item)
+                if not open_item("vsplit", item) then skipped = skipped + 1 end
                 process_item(idx + 1)
             end
         end

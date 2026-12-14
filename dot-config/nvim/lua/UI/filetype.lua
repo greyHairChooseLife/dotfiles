@@ -98,11 +98,3 @@ vim.api.nvim_create_autocmd("FileType", {
         )
     end,
 })
-
-vim.api.nvim_create_autocmd("FileType", {
-    pattern = "terminal",
-    callback = function()
-        -- options
-        setOpt("winhighlight", "Normal:TerminalNormal,FoldColumn:TerminalSignColumn,SignColumn:TerminalSignColumn,EndOfBuffer:TerminalEOB")
-    end,
-})

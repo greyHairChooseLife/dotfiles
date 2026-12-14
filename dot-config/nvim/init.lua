@@ -27,7 +27,11 @@ local workflows = {
 }
 local specs = {}
 for _, workflow in ipairs(workflows) do
-    table.insert(specs, { import = workflow .. ".plugins" })
+    -- lazy.nvim errors when an import resolves to zero specs, so skip workflows
+    -- that currently have no plugins directory
+    if vim.fn.isdirectory(vim.fn.stdpath("config") .. "/lua/" .. workflow .. "/plugins") == 1 then
+        table.insert(specs, { import = workflow .. ".plugins" })
+    end
 end
 
 local lazypath = vim.fn.stdpath("data") .. "/lazy/lazy.nvim"
