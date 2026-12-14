@@ -386,9 +386,15 @@ M.save_cursor_position = function(for_commit_msg)
 end
 
 -- 저장된 위치로 이동
----@param for_commit_msg boolean? 커밋 메시지 작성에 사용하는가
-M.restore_cursor_position = function(for_commit_msg)
-    local saved_cursor = not for_commit_msg and saved_cursor_normal or saved_cursor_for_commit_msg
+---@param arg boolean|table|nil true/false로 커밋 메시지 슬롯을 고르거나,
+---  save_cursor_position()이 돌려준 핸들을 직접 넘긴다.
+M.restore_cursor_position = function(arg)
+    local saved_cursor
+    if type(arg) == "table" then
+        saved_cursor = arg
+    else
+        saved_cursor = not arg and saved_cursor_normal or saved_cursor_for_commit_msg
+    end
 
     if saved_cursor then
         -- 윈도우가 여전히 유효한지 확인

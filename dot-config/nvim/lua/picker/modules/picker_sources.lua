@@ -386,7 +386,9 @@ M.files_visual = function()
 end
 M.buffers = function()
     g_utils.close_empty_unnamed_buffers()
-    g_utils.save_cursor_position()
+    -- 창/커서를 지역 핸들로 담아 둔다. 전역 슬롯을 쓰면 이 picker를 거치는 동안
+    -- 다른 기능이 같은 슬롯을 덮어써 엉뚱한 창으로 복귀할 수 있다.
+    local cursor = g_utils.save_cursor_position()
     local config = {
         current = true,
         sort_lastused = false,
@@ -404,7 +406,7 @@ M.buffers = function()
         actions = {
             close_and_stay = function(picker)
                 picker:close()
-                g_utils.restore_cursor_position()
+                g_utils.restore_cursor_position(cursor)
             end,
             my_bufdelete = function(picker)
                 picker.preview:reset()

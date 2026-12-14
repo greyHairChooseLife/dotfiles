@@ -485,6 +485,30 @@ local function open_help_in_split(split_cmd, item)
     make_help_view(item)
 end
 
+--- Window the split actions must start from.
+--- snacks closes its layout with `vim.schedule`, so the split command can run
+--- while picker windows still exist. `picker.main` is the window the picker was
+--- opened from; falling back to "whatever is current" can put the split inside a
+--- picker window that the deferred close then removes.
+---@param picker table
+---@return integer|nil window handle, nil when there is no layout window to split
+local function picker_layout_win(picker)
+    local candidates = { picker.main, vim.api.nvim_get_current_win() }
+    for _, win in ipairs(candidates) do
+        if win and vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_config(win).relative == "" then return win end
+    end
+    return nil
+end
+
+--- Items from non-file sources (registers, quickfix, command history) carry no
+--- `_path`; opening them via :split used to create a buffer literally named nil.
+---@param count integer
+local function notify_skipped(count)
+    if count > 0 then
+        vim.notify("Skipped " .. count .. " item(s) without a file path", vim.log.levels.WARN, { render = "minimal" })
+    end
+end
+
 -- Layouts to cycle with <a-l>, in order. Names resolve against the `layouts`
 -- table below through Snacks' own preset resolution.
 local layout_order = { "default", "dropdown", "full_dropdown", "right_dropdown", "my_telescope_top" }
@@ -522,91 +546,111 @@ local actions = {
     end,
     split_multi = function(picker)
         local items = picker:selected({ fallback = true })
+        local target = picker_layout_win(picker)
         picker:close()
         if #items == 0 then
             return
-        elseif #items >= 1 then
-            for item_idx, item in ipairs(items) do
-                if is_help_item(item) then
-                    open_help_in_split("split", item)
-                else
-                    local path = item._path
-                    vim.cmd("split " .. path)
-                    setPostIfPossible(item)
-                end
-
-                if item_idx == 1 then g_util.save_cursor_position() end
-            end
-            g_util.restore_cursor_position()
+        elseif not target then
+            return vim.notify("No layout window to split", vim.log.levels.WARN, { render = "minimal" })
         end
+
+        pcall(vim.api.nvim_set_current_win, target)
+        local cursor, skipped = nil, 0
+        for _, item in ipairs(items) do
+            if is_help_item(item) then
+                open_help_in_split("split", item)
+            elseif item._path then
+                vim.cmd("split " .. item._path)
+                setPostIfPossible(item)
+            else
+                skipped = skipped + 1
+            end
+            cursor = cursor or g_util.save_cursor_position()
+        end
+        notify_skipped(skipped)
+        if cursor then g_util.restore_cursor_position(cursor) end
     end,
     vsplit_multi = function(picker)
         local items = picker:selected({ fallback = true })
+        local target = picker_layout_win(picker)
         picker:close()
         if #items == 0 then
             return
-        elseif #items >= 1 then
-            for item_idx, item in ipairs(items) do
-                if is_help_item(item) then
-                    open_help_in_split("vsplit", item)
-                else
-                    local path = item._path
-                    vim.cmd("vsplit " .. path)
-                    setPostIfPossible(item)
-                end
-
-                if item_idx == 1 then g_util.save_cursor_position() end
-            end
-            g_util.restore_cursor_position()
+        elseif not target then
+            return vim.notify("No layout window to split", vim.log.levels.WARN, { render = "minimal" })
         end
+
+        pcall(vim.api.nvim_set_current_win, target)
+        local cursor, skipped = nil, 0
+        for _, item in ipairs(items) do
+            if is_help_item(item) then
+                open_help_in_split("vsplit", item)
+            elseif item._path then
+                vim.cmd("vsplit " .. item._path)
+                setPostIfPossible(item)
+            else
+                skipped = skipped + 1
+            end
+            cursor = cursor or g_util.save_cursor_position()
+        end
+        notify_skipped(skipped)
+        if cursor then g_util.restore_cursor_position(cursor) end
     end,
     tab_split_multi = function(picker)
         local items = picker:selected({ fallback = true })
+        local target = picker_layout_win(picker)
         picker:close()
         if #items == 0 then
             return
-        elseif #items >= 1 then
-            for item_idx, item in ipairs(items) do
-                if is_help_item(item) then
-                    if item_idx == 1 then
-                        open_help_in_split("tabnew", item)
-                        g_util.save_cursor_position()
-                    else
-                        open_help_in_split("vsplit", item)
-                    end
-                elseif item_idx == 1 then
-                    local path = item._path
-                    vim.cmd("tabnew " .. path)
-                    setPostIfPossible(item)
-                    g_util.save_cursor_position()
-                else
-                    local path = item._path
-                    vim.cmd("vsplit " .. path)
-                    setPostIfPossible(item)
-                end
-            end
-            g_util.restore_cursor_position()
+        elseif not target then
+            return vim.notify("No layout window to split", vim.log.levels.WARN, { render = "minimal" })
         end
+
+        pcall(vim.api.nvim_set_current_win, target)
+        local cursor, skipped = nil, 0
+        for _, item in ipairs(items) do
+            if is_help_item(item) then
+                if not cursor then
+                    open_help_in_split("tabnew", item)
+                    cursor = g_util.save_cursor_position()
+                else
+                    open_help_in_split("vsplit", item)
+                end
+            elseif not item._path then
+                skipped = skipped + 1
+            elseif not cursor then
+                vim.cmd("tabnew " .. item._path)
+                setPostIfPossible(item)
+                cursor = g_util.save_cursor_position()
+            else
+                vim.cmd("vsplit " .. item._path)
+                setPostIfPossible(item)
+            end
+        end
+        notify_skipped(skipped)
+        if cursor then g_util.restore_cursor_position(cursor) end
     end,
     select_to_tab_multi = function(picker)
         local items = picker:selected({ fallback = true })
         if #items == 0 then return end
 
+        local cursor, skipped = nil, 0
         local function process_item(idx)
             local item = items[idx]
             if not item then
-                g_util.restore_cursor_position()
+                if cursor then g_util.restore_cursor_position(cursor) end
+                notify_skipped(skipped)
                 vim.cmd.stopinsert()
                 return
             end
             if is_help_item(item) then
-                if idx == 1 then
+                if not cursor then
                     require("buf_win_tab.modules.select_tab").selectTabAndOpen({
                         source_file_path = Snacks.picker.util.path(item),
                         on_complete = function()
                             picker:close()
                             make_help_view(item)
-                            g_util.save_cursor_position()
+                            cursor = g_util.save_cursor_position()
                             process_item(idx + 1)
                         end,
                     })
@@ -617,13 +661,17 @@ local actions = {
                 return
             end
             local path = item._path
-            if idx == 1 then
+            if not path then
+                skipped = skipped + 1
+                return process_item(idx + 1)
+            end
+            if not cursor then
                 require("buf_win_tab.modules.select_tab").selectTabAndOpen({
                     source_file_path = path,
                     on_complete = function()
                         picker:close()
                         setPostIfPossible(item)
-                        g_util.save_cursor_position()
+                        cursor = g_util.save_cursor_position()
                         process_item(idx + 1)
                     end,
                 })
