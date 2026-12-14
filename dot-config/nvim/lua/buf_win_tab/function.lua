@@ -11,17 +11,21 @@ M.config = {
 
 function M.nav_buff_after_cleaning(direction)
     utils.close_empty_unnamed_buffers()
-    vim.cmd(direction == "prev" and "bprev" or "bnext")
-
-    local bufname = vim.api.nvim_buf_get_name(0)
-    if bufname:find("Term: ") then vim.cmd(direction == "prev" and "bprev" or "bnext") end
-
+    local cmd = direction == "prev" and "bprev" or "bnext"
     local listed_buffers = vim.fn.getbufinfo({ buflisted = 1 })
-    local filtered_buffers = vim.tbl_filter(function(buf) return not string.find(buf.name, "Term:") end, listed_buffers)
+    local start_buf = vim.api.nvim_get_current_buf()
 
+    -- A single extra step is not enough when several terminal buffers are
+    -- adjacent; keep moving until a non-terminal buffer (or the start) is hit.
+    for _ = 1, #listed_buffers do
+        vim.cmd(cmd)
+        if not vim.api.nvim_buf_get_name(0):find("Term:", 1, true) then break end
+        if vim.api.nvim_get_current_buf() == start_buf then break end
+    end
+
+    local filtered_buffers = vim.tbl_filter(function(buf) return not string.find(buf.name, "Term:", 1, true) end, listed_buffers)
     local current_bufnr = vim.fn.bufnr()
     local current_buf_index
-
     for i, buf in ipairs(filtered_buffers) do
         if buf.bufnr == current_bufnr then
             current_buf_index = i
@@ -29,7 +33,9 @@ function M.nav_buff_after_cleaning(direction)
         end
     end
 
-    utils.print_in_time("  Buffers .. [" .. current_buf_index .. "/" .. #filtered_buffers .. "]", 2)
+    if current_buf_index then
+        utils.print_in_time("  Buffers .. [" .. current_buf_index .. "/" .. #filtered_buffers .. "]", 2)
+    end
 end
 
 function M.nav_buff_except_current_tab(direction)

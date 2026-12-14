@@ -230,7 +230,6 @@ M.my_terminal = {
                 padding = { left = 2, right = 2 },
             },
         },
-        lualine_b = M.fill_color(M.colors.term_bg),
     },
 }
 

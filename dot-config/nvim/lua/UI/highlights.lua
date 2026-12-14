@@ -372,6 +372,7 @@ local template = [[
   highlight TerminalLineNr guifg=$term_line_nr guibg=$bg_term
   highlight TerminalFloatBorder guifg=$term_accent guibg=$bg_term
   highlight TermWinBar guibg=$bg_term guifg=$fg_soft2 gui=italic
+  highlight TermWinBarName guibg=$green guifg=$fg_on_chip gui=bold
 
 
   " MEMO:: CodeCompanion

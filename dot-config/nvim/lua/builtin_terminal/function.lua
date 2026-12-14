@@ -4,7 +4,7 @@ local NAME_PREFIX = "Term: "
 -- floating terminal winbar: 3-cell gutter padding (matches the number column),
 -- then the terminal name without the `Term: ` prefix. Non-floating terminals
 -- use the lualine statusline extension instead.
-local FLOAT_WINBAR = "%#TermWinBar#   %{v:lua.TerminalDisplayName()} "
+local FLOAT_WINBAR = "%#TermWinBar#   %#TermWinBarName#  %{v:lua.TerminalDisplayName()}  %#TermWinBar# "
 local TERM_WINHIGHLIGHT = "Normal:TerminalNormal,FoldColumn:TerminalSignColumn,SignColumn:TerminalSignColumn,EndOfBuffer:TerminalEOB,LineNr:TerminalLineNr,CursorLineNr:TerminalLineNr,FloatBorder:TerminalFloatBorder"
 local TERM_SIGNCOLUMN = "no"
 local TERM_NUMBER = true
@@ -139,7 +139,7 @@ function TerminalDisplayName()
     end
     local name = term_name(buf)
     if name then
-        return name:sub(#NAME_PREFIX + 1)
+        return name
     end
     local title = vim.b[buf].term_title
     if title and title ~= "" then
