@@ -3,6 +3,7 @@ local utils = require("utils")
 local NAME_PREFIX = "Term: "
 -- winbar: terminal icon (nvim internal terminal), then the buffer name
 local WINBAR = "%#TermWinBarIcon# 󰆍  %#TermWinBar# %{v:lua.TerminalDisplayName()} "
+local TERM_WINHIGHLIGHT = "Normal:TerminalNormal,FoldColumn:TerminalSignColumn,SignColumn:TerminalSignColumn,EndOfBuffer:TerminalEOB"
 
 local augroup = vim.api.nvim_create_augroup("BuiltinTerminal", { clear = true })
 
@@ -135,8 +136,54 @@ function TerminalDisplayName()
     return (buf_basename(buf):gsub("^%d+:", ""))
 end
 
--- Window-local options do not stick when the same terminal buffer is shown in
--- another window later, so this runs from FileType and BufWinEnter.
+local function save_terminal_window_state(win)
+    if vim.w[win].builtin_terminal_saved then
+        return
+    end
+    -- Neovim sets this on terminal startup; it is not from the previous buffer
+    local winhighlight = vim.wo[win].winhighlight
+    if winhighlight:find("StatusLineTerm", 1, true) then
+        winhighlight = ""
+    end
+    vim.w[win].builtin_terminal_saved = {
+        winhighlight = winhighlight,
+        winbar = vim.wo[win].winbar,
+        signcolumn = vim.wo[win].signcolumn,
+        number = vim.wo[win].number,
+        relativenumber = vim.wo[win].relativenumber,
+        applied_signcolumn = vim.go.signcolumn,
+    }
+end
+
+local function restore_terminal_window(win)
+    local saved = vim.w[win].builtin_terminal_saved
+    if not saved then
+        return
+    end
+    vim.w[win].builtin_terminal_saved = nil
+    if not vim.api.nvim_win_is_valid(win) then
+        return
+    end
+    if vim.wo[win].winhighlight == TERM_WINHIGHLIGHT then
+        vim.wo[win].winhighlight = saved.winhighlight
+    end
+    if vim.wo[win].winbar == WINBAR then
+        vim.wo[win].winbar = saved.winbar
+    end
+    if vim.wo[win].signcolumn == saved.applied_signcolumn then
+        vim.wo[win].signcolumn = saved.signcolumn
+    end
+    if vim.wo[win].number == false then
+        vim.wo[win].number = saved.number
+    end
+    if vim.wo[win].relativenumber == false then
+        vim.wo[win].relativenumber = saved.relativenumber
+    end
+end
+
+-- Window-local options stick to the window when it switches to another buffer,
+-- so the terminal look is applied per window and reverted when the window
+-- leaves terminal buffers.
 function ApplyTerminalWindow(win)
     win = (win == nil or win == 0) and vim.api.nvim_get_current_win() or win
     if not vim.api.nvim_win_is_valid(win) then
@@ -146,11 +193,36 @@ function ApplyTerminalWindow(win)
     if vim.bo[buf].buftype ~= "terminal" then
         return
     end
+    save_terminal_window_state(win)
     vim.wo[win].number = false
     vim.wo[win].relativenumber = false
-    vim.wo[win].signcolumn = "no"
-    vim.wo[win].winhighlight = "Normal:TerminalNormal,FoldColumn:TerminalSignColumn,SignColumn:TerminalSignColumn,EndOfBuffer:TerminalEOB"
+    -- the global signcolumn is the left padding normal buffers use
+    vim.wo[win].signcolumn = vim.w[win].builtin_terminal_saved.applied_signcolumn
+    vim.wo[win].winhighlight = TERM_WINHIGHLIGHT
     vim.wo[win].winbar = WINBAR
+end
+
+local function refresh_terminal_window(win)
+    win = (win == nil or win == 0) and vim.api.nvim_get_current_win() or win
+    if not vim.api.nvim_win_is_valid(win) then
+        return
+    end
+    local buf = vim.api.nvim_win_get_buf(win)
+    if vim.bo[buf].buftype == "terminal" then
+        ApplyTerminalWindow(win)
+    else
+        restore_terminal_window(win)
+    end
+end
+
+local function windows_showing(buf)
+    local out = {}
+    for _, win in ipairs(vim.api.nvim_list_wins()) do
+        if vim.api.nvim_win_get_buf(win) == buf then
+            out[#out + 1] = win
+        end
+    end
+    return out
 end
 
 vim.api.nvim_create_autocmd("TermOpen", {
@@ -162,10 +234,8 @@ vim.api.nvim_create_autocmd("TermOpen", {
             if not vim.api.nvim_buf_is_valid(ev.buf) then
                 return
             end
-            for _, win in ipairs(vim.api.nvim_list_wins()) do
-                if vim.api.nvim_win_get_buf(win) == ev.buf then
-                    ApplyTerminalWindow(win)
-                end
+            for _, win in ipairs(windows_showing(ev.buf)) do
+                refresh_terminal_window(win)
             end
         end)
     end,
@@ -174,26 +244,45 @@ vim.api.nvim_create_autocmd("TermOpen", {
 vim.api.nvim_create_autocmd("FileType", {
     group = augroup,
     pattern = "terminal",
-    callback = function() ApplyTerminalWindow(0) end,
+    callback = function(ev)
+        for _, win in ipairs(windows_showing(ev.buf)) do
+            ApplyTerminalWindow(win)
+        end
+    end,
 })
+
+local function refresh_buffer_windows(ev)
+    for _, win in ipairs(windows_showing(ev.buf)) do
+        refresh_terminal_window(win)
+    end
+end
 
 vim.api.nvim_create_autocmd("BufWinEnter", {
     group = augroup,
+    callback = refresh_buffer_windows,
+})
+
+vim.api.nvim_create_autocmd("BufEnter", {
+    group = augroup,
+    callback = refresh_buffer_windows,
+})
+
+vim.api.nvim_create_autocmd("BufWinLeave", {
+    group = augroup,
     callback = function(ev)
-        if vim.bo[ev.buf].buftype == "terminal" then
-            ApplyTerminalWindow(0)
+        if vim.bo[ev.buf].buftype ~= "terminal" then
+            return
+        end
+        local win = vim.api.nvim_get_current_win()
+        if vim.api.nvim_win_get_buf(win) == ev.buf then
+            restore_terminal_window(win)
         end
     end,
 })
 
 vim.api.nvim_create_autocmd("WinEnter", {
     group = augroup,
-    callback = function()
-        local win = vim.api.nvim_get_current_win()
-        if vim.bo[vim.api.nvim_win_get_buf(win)].buftype == "terminal" then
-            ApplyTerminalWindow(win)
-        end
-    end,
+    callback = function() refresh_terminal_window(0) end,
 })
 
 local function prompt_rename(buf, on_done)

@@ -20,8 +20,6 @@ M.colors = {
     white = p.on_accent,
     bblack = p.bg_note,
     black = p.black,
-    term_chip = p.bg_term_chip,
-    term_chip_fg = p.fg_term_chip,
     grey = p.bg_tree,
     bg = p.bg_bar, -- statusline / inactive surface
     bar_accent = p.bar_accent, -- active section anchor
@@ -29,6 +27,7 @@ M.colors = {
     bg2 = p.bg_note, -- this is note bg color
     active_qf = p.red_active,
     qf_bg = p.bg_qf,
+    term_bg = p.bg_term,
     nvimTree = p.bg_tree,
     active_oil = p.oil_tag,
     oil_bg = p.bg_oil,
@@ -207,24 +206,25 @@ function M.fill_color2(fgColor, bgColor, left, right, padding)
     }
 end
 
--- Custom sections for different filetypes
+-- Terminal statusline is an empty bar in the terminal background: the name and
+-- the nvim-terminal indicator live in the winbar only.
 M.my_terminal = {
     filetypes = { "terminal" },
     sections = {
         lualine_a = {
             {
-                "filetype",
-                color = { bg = M.colors.term_chip, fg = M.colors.term_chip_fg, gui = "bold,italic" },
-                padding = { left = 1, right = 5 },
+                function() return string.rep(" ", vim.o.columns) end,
+                color = { bg = M.colors.term_bg, fg = M.colors.term_bg },
+                padding = { left = 0, right = 0 },
             },
         },
     },
     inactive_sections = {
         lualine_a = {
             {
-                "filetype",
-                color = { bg = M.colors.term_chip_fg, fg = M.colors.term_chip, gui = "italic" },
-                padding = { left = 1, right = 5 },
+                function() return string.rep(" ", vim.o.columns) end,
+                color = { bg = M.colors.term_bg, fg = M.colors.term_bg },
+                padding = { left = 0, right = 0 },
             },
         },
     },
