@@ -3,7 +3,8 @@
     "gemini-notebook-mcp": {
       "command": "~/.local/bin/notebooklm-mcp",
       "description": "Gemini Notebook (formerly NotebookLM): notebooks, sources, grounded chat, and studio artifacts such as audio overviews, reports, slides, and flashcards.",
-      "exposure": "deferred"
+      "exposure": "deferred",
+      "enabled": false
     }
   }
 }
