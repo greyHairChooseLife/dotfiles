@@ -242,7 +242,7 @@ wk_map({
         ["t"] = {
             function()
                 local tabnr = vim.fn.tabpagenr()
-                vim.fn.settabvar(tabnr, "tabname", "Diff") -- GV에 탭이름 변경
+                vim.fn.settabvar(tabnr, "tabname", "Diff")
                 vim.cmd("wincmd h")
                 vim.cmd("diffthis")
                 vim.cmd("wincmd l")

@@ -351,11 +351,16 @@ function M.gE()
     vim.notify("Saved and wiped buffer", vim.log.levels.INFO)
 end
 
+--- 탭 이름 비교용 정규화. Diffview는 이름 앞에 아이콘(U+E65D)과 공백을 붙인다.
+---@param name string
+---@return string
+local function normalize_tabname(name) return (name:gsub("^[%s\238\153\157]+", "")) end
+
 function M.gtq()
     if require("nvim-tree.api").tree.is_visible() then vim.cmd("NvimTreeClose") end
 
-    local special_tabs = { " History", " Working-Tree", "GV", "Diff" }
-    local tabname = utils.get_current_tabname()
+    local special_tabs = { "History", "Working-Tree", "Diff" }
+    local tabname = normalize_tabname(utils.get_current_tabname())
     if vim.tbl_contains(special_tabs, tabname) then return vim.cmd("tabclose!") end
 
     local wins = vim.api.nvim_tabpage_list_wins(0)

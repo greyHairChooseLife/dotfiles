@@ -21,8 +21,11 @@ opt.guicursor = table.concat({
 opt.modeline = false
 opt.mouse = ""
 opt.clipboard = "unnamedplus"
-opt.undofile = false -- Maintain undo history between sessions
-opt.swapfile = false
+opt.undofile = true -- 세션 종료 후에도 undo 유지, Atone에서 이력 확인
+local undodir = vim.fn.stdpath("state") .. "/undo"
+if vim.fn.isdirectory(undodir) == 0 then vim.fn.mkdir(undodir, "p") end
+opt.undodir = undodir
+opt.swapfile = false -- 충돌 복구용 교환 파일은 쓰지 않음
 
 -- UI settings
 opt.number = false -- just leap & status-line

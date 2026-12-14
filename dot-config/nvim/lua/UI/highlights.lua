@@ -25,12 +25,6 @@ local template = [[
   highlight TabLineNotSel guibg=$bg_tab
   highlight TabLineSelBg guibg=$green guifg=$fg_on_chip
   highlight TabLineSelBorder guifg=$green guifg=$fg_on_chip
-  highlight TabLineGVBg guibg=$orange guifg=$fg_on_chip
-  highlight TabLineGVBorder guifg=$orange guifg=$fg_on_chip
-  highlight TabLineOilBg guibg=$oil_tag guifg=$fg_on_chip
-  highlight TabLineOilBorder guifg=$oil_tag guifg=$fg_on_chip
-  highlight TabLineTempBg guibg=$bg_chip_pale guifg=$fg_on_pale
-  highlight TabLineTempBorder guifg=$bg_chip_pale guifg=$fg_on_pale
   highlight Search guibg=$search_bg guifg=$search_fg
   highlight IncSearch guibg=$search_bg guifg=$search_fg gui=bold
   highlight CurSearch gui=bold guibg=$blue_flag guifg=$on_accent
