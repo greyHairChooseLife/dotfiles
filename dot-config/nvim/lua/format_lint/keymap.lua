@@ -13,6 +13,7 @@ wk_map({
 -- MEMO:: format
 wk_map({
     [",f"] = {
+        group = "format",
         order = { "f", "t" },
         ["f"] = {
             function()

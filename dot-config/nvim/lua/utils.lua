@@ -301,13 +301,35 @@ M.icons = {
 M.wk_map = function(mappings)
     local processed = {}
     for group_prefix, group_mappings in pairs(mappings) do
+        -- 그룹 항목에 mode가 없으면 normal 트리에만 등록되고,
+        -- visual 트리에서는 무명 중간 노드가 되어 "N keymaps"로 표시됨.
+        -- 자식들의 mode 합집합으로 그룹을 등록한다.
+        -- modes 키로 명시하면 그것을 사용한다 (wk_map 밖에 정의된 visual 매핑까지 커버할 때).
+        local modes, seen = {}, {}
+        if group_mappings.modes then
+            modes = group_mappings.modes
+        else
+            for key, mapping in pairs(group_mappings) do
+                if key ~= "group" and key ~= "order" and key ~= "modes" then
+                    local mm = mapping.mode or "n"
+                    if type(mm) ~= "table" then mm = { mm } end
+                    for _, m in ipairs(mm) do
+                        if not seen[m] then
+                            seen[m] = true
+                            modes[#modes + 1] = m
+                        end
+                    end
+                end
+            end
+            if #modes == 0 then modes = { "n" } end
+        end
         -- Add group definition
-        processed[#processed + 1] = { group_prefix, group = group_mappings.group }
+        processed[#processed + 1] = { group_prefix, group = group_mappings.group, mode = modes }
 
         -- Create ordered mappings array
         local ordered_mappings = {}
         for key, mapping in pairs(group_mappings) do
-            if key ~= "group" and key ~= "order" then ordered_mappings[#ordered_mappings + 1] = { key = key, mapping = mapping } end
+            if key ~= "group" and key ~= "order" and key ~= "modes" then ordered_mappings[#ordered_mappings + 1] = { key = key, mapping = mapping } end
         end
 
         -- Sort based on order if provided

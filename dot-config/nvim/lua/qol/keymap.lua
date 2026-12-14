@@ -280,7 +280,8 @@ wk_map({
 
 wk_map({
     [",l"] = {
-        order = { "r", "R", "C" },
+        group = "layout",
+        order = { "r", "R" },
         ["r"] = { ReloadLayout, desc = "reload layout", mode = "n" },
         ["R"] = {
             function() ReloadLayout(true) end,

@@ -5,7 +5,6 @@ local g_util = require("utils")
 -- git status 관리
 map("n", ",g", "<cmd>topleft G<CR>", opt) -- shortcut
 map("n", "<leader>gc", OpenCommitMsg, opt) -- shortcut
-map("v", "<leader>gc", Commit_with_selected, opt)
 map("n", "<leader>ga", AmendCommitMsg, opt)
 
 -- GITSIGNS
@@ -23,6 +22,7 @@ local wk_map = require("utils").wk_map
 wk_map({
     ["<leader>g"] = {
         group = "󰊢  Git",
+        modes = { "n", "v" },
         order = { "C" },
         ["C"] = {
             function()

@@ -127,6 +127,7 @@ local copy_buffer = require("buf_win_tab.modules.copy_buffer")
 wk_map({
     [",s"] = {
         group = "  Split",
+        modes = { "n", "v" },
         order = { "v", "x", "t", "T" },
         ["v"] = { "<cmd>vs<CR>", desc = "vertical", mode = "n" },
         ["x"] = { "<cmd>sp | wincmd w<CR>", desc = "horizontal", mode = "n" },
