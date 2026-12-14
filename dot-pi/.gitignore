@@ -7,6 +7,7 @@
 !/agent/APPEND_SYSTEM.md
 !/agent/settings.json
 !/agent/keybindings.json
+!/agent/mcp.json
 !/agent/themes/
 /agent/themes/*
 !/agent/themes/ember-glow.json
