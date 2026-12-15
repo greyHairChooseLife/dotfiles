@@ -1,10 +1,13 @@
 #!/bin/bash
 # Helper for rg_picker.sh — prints fzf reload+change-prompt action string
+# Usage: rg_reload <toggle-hidden|up|reset>
 
-ACTION="$1"
+ACTION="${1:-}"
 
 HIDDEN=$(cat /tmp/rg-fzf-hidden-state)
 GLOB=$(cat /tmp/rg-fzf-glob-state)
+CWD=$(cat /tmp/rg-fzf-cwd)
+INIT_CWD=$(cat /tmp/rg-fzf-init-cwd 2>/dev/null || echo "$CWD")
 
 case "$ACTION" in
     toggle-hidden)
@@ -16,13 +19,31 @@ case "$ACTION" in
             echo 0 > /tmp/rg-fzf-hidden-state
         fi
         ;;
+    up)
+        CWD=$(dirname -- "$CWD")
+        echo "$CWD" > /tmp/rg-fzf-cwd
+        ;;
+    reset)
+        CWD="$INIT_CWD"
+        echo "$CWD" > /tmp/rg-fzf-cwd
+        ;;
+    "")
+        ;;
+    *)
+        exit 1
+        ;;
 esac
 
 libexec="${DOTFILES_LIBEXEC:-$HOME/.local/libexec}/picker"
+display_cwd="${CWD/#$HOME/\~}"
 
 PROMPT=""
 [[ "$HIDDEN" -eq 1 ]] && PROMPT="(+hidden) "
 [[ -n "$GLOB" ]] && PROMPT="${PROMPT}(glob:$GLOB) "
-PROMPT="${PROMPT}Search> "
+PROMPT="${PROMPT}Search [${display_cwd}]> "
 
-echo "reload($libexec/rg_search)+change-prompt($PROMPT)+clear-query"
+if [[ "$ACTION" == "up" || "$ACTION" == "reset" ]]; then
+    echo "reload($libexec/rg_search {q})+change-prompt($PROMPT)"
+else
+    echo "reload($libexec/rg_search)+change-prompt($PROMPT)+clear-query"
+fi

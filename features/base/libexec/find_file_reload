@@ -1,0 +1,58 @@
+#!/bin/bash
+# Helper for find_file: updates root/depth/hidden state and prints fzf actions.
+# Usage: find_file_reload <toggle-hidden|1|2|3|up|reset>
+set -u
+
+HIDDEN_STATE=/tmp/fzf-hidden-state
+DEPTH_STATE=/tmp/fzf-depth-state
+CWD_STATE=/tmp/fzf-cwd-state
+INIT_CWD_STATE=/tmp/fzf-init-cwd-state
+
+ACTION="${1:-}"
+HIDDEN=$(cat "$HIDDEN_STATE" 2>/dev/null || echo 0)
+DEPTH=$(cat "$DEPTH_STATE" 2>/dev/null || echo 1)
+CWD=$(cat "$CWD_STATE" 2>/dev/null || echo "$PWD")
+INIT_CWD=$(cat "$INIT_CWD_STATE" 2>/dev/null || echo "$CWD")
+
+case "$ACTION" in
+    toggle-hidden)
+        if [[ "$HIDDEN" -eq 1 ]]; then HIDDEN=0; else HIDDEN=1; fi
+        ;;
+    1) DEPTH=1 ;;
+    2) DEPTH=2 ;;
+    3) DEPTH=999 ;;
+    up)
+        CWD=$(dirname -- "$CWD")
+        ;;
+    reset)
+        CWD="$INIT_CWD"
+        ;;
+    *)
+        exit 1
+        ;;
+esac
+
+echo "$HIDDEN" > "$HIDDEN_STATE"
+echo "$DEPTH" > "$DEPTH_STATE"
+echo "$CWD" > "$CWD_STATE"
+
+hidden_flag=""
+hidden_prompt=""
+if [[ "$HIDDEN" -eq 1 ]]; then
+    hidden_flag="--hidden -I"
+    hidden_prompt="(+hidden) "
+fi
+
+if [[ "$DEPTH" -eq 999 ]]; then
+    depth_args=""
+    depth_label="end"
+else
+    depth_args="--max-depth $DEPTH"
+    depth_label="$DEPTH"
+fi
+
+display_cwd="${CWD/#$HOME/~}"
+quoted_cwd="'${CWD//\'/\'\\\'\'}'"
+
+printf "reload(fd --type file --type symlink %s %s --base-directory %s | sort)+change-prompt(%sFiles (--depth=%s) & %s/)\n" \
+    "$hidden_flag" "$depth_args" "$quoted_cwd" "$hidden_prompt" "$depth_label" "$display_cwd"

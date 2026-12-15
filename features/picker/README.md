@@ -9,6 +9,10 @@ fzf로 파일이나 검색 결과를 고른 뒤 tmux pane에 경로를 입력한
 
 `tmux.conf`의 `C-f`(파일), `C-w`(검색) 바인딩이 호출한다. 의존: `features/base`(`find_file`).
 
+픽커 안에서 `Alt+.`은 현재 root의 부모 디렉터리로, `Alt+,`는 처음 열었을 때의 pane cwd로
+root를 되돌린다. root가 바뀌면 `fd`/`rg` 결과와 preview, 최종 경로를 새 root 기준으로 갱신하고,
+pane에 보내는 경로는 원래 pane cwd 기준 상대 경로로 변환한다.
+
 ## 구조
 
 | 경로 | 역할 |
@@ -16,8 +20,9 @@ fzf로 파일이나 검색 결과를 고른 뒤 tmux pane에 경로를 입력한
 | `bin/cc_file_picker` | 파일 선택 + `@path` 입력 |
 | `bin/find_file_tmux` | 파일 선택 + path 입력 |
 | `bin/rg_picker` | 검색 + `file:line` 입력 |
+| `libexec/cc_reload` | `cc_file_picker`의 root/depth/hidden 상태 갱신 + fzf 액션 문자열 생성 |
 | `libexec/rg_search` | 현재 query/hidden/glob 상태로 rg 실행 |
 | `libexec/rg_preview` | 결과 미리보기 (bat) |
-| `libexec/rg_reload` | fzf reload 액션 문자열 생성 |
+| `libexec/rg_reload` | `rg_picker`의 root/hidden/glob 상태 갱신 + fzf reload 액션 문자열 생성 |
 | `install.sh` | `bin/*` → `~/.local/bin`, `libexec/*` → `~/.local/libexec/picker` |
 | `uninstall.sh` | 역순 제거 |

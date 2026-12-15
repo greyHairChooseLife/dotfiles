@@ -26,7 +26,7 @@ esac
 
 cleanup() {
     ueberzugpp cmd -s "$SOCKET" -a exit 2>/dev/null
-    rm -f /tmp/fzf-hidden-state /tmp/fzf-depth-state
+    rm -f /tmp/fzf-hidden-state /tmp/fzf-depth-state /tmp/fzf-cwd-state /tmp/fzf-init-cwd-state
 }
 trap cleanup HUP INT QUIT TERM EXIT
 
@@ -36,7 +36,9 @@ UB_PID=$(cat "$UB_PID_FILE")
 
 export SOCKET="$UEBERZUG_TMP_DIR"/ueberzugpp-"$UB_PID".socket
 
-curr_dir=${PWD/$HOME/\~}
+libexec="${DOTFILES_LIBEXEC:-$HOME/.local/libexec}/base"
+initial_cwd="$PWD"
+curr_dir=${initial_cwd/$HOME/\~}
 hidden_flag=""
 hidden_prompt=""
 initial_depth=1
@@ -47,6 +49,8 @@ list_target="--type file --type symlink"
 # Initialize state files
 echo "$show_hidden" > /tmp/fzf-hidden-state
 echo "$initial_depth" > /tmp/fzf-depth-state
+echo "$initial_cwd" > /tmp/fzf-cwd-state
+echo "$initial_cwd" > /tmp/fzf-init-cwd-state
 
 if [[ -n "$pipe_list" ]]; then
     pipe_count=$(printf "%s\n" "$pipe_list" | wc -l | tr -d ' ')
@@ -61,32 +65,25 @@ else
 selected=$(fd ${list_target} $hidden_flag --max-depth $initial_depth | sort \
         | fzf --multi \
         --prompt "${hidden_prompt}Files (--depth=${initial_depth}) & ${curr_dir}/" \
-        --header '<Ctrl+f>: peek, <Alt+h>: toggle hidden, <Alt+1~3>: depth' \
-        --bind "ctrl-f:execute(nvim -O {+})" \
-        --bind "alt-h:transform:
-                HIDDEN=\$(cat /tmp/fzf-hidden-state);
-                DEPTH=\$(cat /tmp/fzf-depth-state);
-                if [[ \$HIDDEN -eq 0 ]]; then
-                  echo 'reload(fd ${list_target} --hidden -I --max-depth '\$DEPTH' | sort)+change-prompt((+hidden) Files (--depth='\$DEPTH') & ${curr_dir}/)+execute-silent(echo 1 > /tmp/fzf-hidden-state)';
-                else
-                  echo 'reload(fd ${list_target} --max-depth '\$DEPTH' | sort)+change-prompt(Files (--depth='\$DEPTH') & ${curr_dir}/)+execute-silent(echo 0 > /tmp/fzf-hidden-state)';
-                fi" \
-        --bind "alt-1:transform:
-                HIDDEN=\$(cat /tmp/fzf-hidden-state);
-                HIDDEN_FLAG=''; [[ \$HIDDEN -eq 1 ]] && HIDDEN_FLAG='--hidden -I' && PROMPT='(+hidden) ';
-                echo 'reload(fd ${list_target} '\$HIDDEN_FLAG' --max-depth 1 | sort)+change-prompt('\$PROMPT'Files (--depth=1) & ${curr_dir}/)+execute-silent(echo 1 > /tmp/fzf-depth-state)';" \
-        --bind "alt-2:transform:
-                HIDDEN=\$(cat /tmp/fzf-hidden-state);
-                HIDDEN_FLAG=''; [[ \$HIDDEN -eq 1 ]] && HIDDEN_FLAG='--hidden -I' && PROMPT='(+hidden) ';
-                echo 'reload(fd ${list_target} '\$HIDDEN_FLAG' --max-depth 2 | sort)+change-prompt('\$PROMPT'Files (--depth=2) & ${curr_dir}/)+execute-silent(echo 2 > /tmp/fzf-depth-state)';" \
-        --bind "alt-3:transform:
-                HIDDEN=\$(cat /tmp/fzf-hidden-state);
-                HIDDEN_FLAG=''; [[ \$HIDDEN -eq 1 ]] && HIDDEN_FLAG='--hidden -I' && PROMPT='(+hidden) ';
-                echo 'reload(fd ${list_target} '\$HIDDEN_FLAG' | sort)+change-prompt('\$PROMPT'Files (--depth=end) & ${curr_dir}/)+execute-silent(echo 999 > /tmp/fzf-depth-state)';" \
-        --preview '[[ {} =~ (".jpg"|".JPG"|".jpeg"|".png"|".PNG"|".svg")$ ]] && ueberzugpp cmd -s $SOCKET -i fzfpreview -a add -x $FZF_PREVIEW_LEFT -y $FZF_PREVIEW_TOP --max-width $FZF_PREVIEW_COLUMNS --max-height $FZF_PREVIEW_LINES -f {} || (ueberzugpp cmd -s $SOCKET -a remove -i fzfpreview && [[ $FZF_PROMPT =~ Files ]] && bat --color=always --plain {} || tree -C {})')
+        --header '<Alt+.>/<Alt+,>: parent/reset, <Ctrl+f>: peek, <Alt+h>: hidden, <Alt+1~3>: depth' \
+        --bind "ctrl-f:execute(CWD=\$(cat /tmp/fzf-cwd-state); nvim -O \"\$CWD\"/{+})" \
+        --bind "alt-h:transform:bash $libexec/find_file_reload toggle-hidden" \
+        --bind "alt-1:transform:bash $libexec/find_file_reload 1" \
+        --bind "alt-2:transform:bash $libexec/find_file_reload 2" \
+        --bind "alt-3:transform:bash $libexec/find_file_reload 3" \
+        --bind "alt-.:transform:bash $libexec/find_file_reload up" \
+        --bind "alt-,:transform:bash $libexec/find_file_reload reset" \
+        --preview 'CWD=$(cat /tmp/fzf-cwd-state); F="$CWD"/{}; [[ $F =~ (".jpg"|".JPG"|".jpeg"|".png"|".PNG"|".svg")$ ]] && ueberzugpp cmd -s $SOCKET -i fzfpreview -a add -x $FZF_PREVIEW_LEFT -y $FZF_PREVIEW_TOP --max-width $FZF_PREVIEW_COLUMNS --max-height $FZF_PREVIEW_LINES -f "$F" || (ueberzugpp cmd -s $SOCKET -a remove -i fzfpreview && [[ $FZF_PROMPT =~ Files ]] && bat --color=always --plain "$F" || tree -C "$F")')
 fi
 
-rm -f /tmp/fzf-hidden-state /tmp/fzf-depth-state
+final_cwd=$(cat /tmp/fzf-cwd-state 2>/dev/null || echo "$initial_cwd")
+if [[ -n "$selected" && "$final_cwd" != "$initial_cwd" ]]; then
+    selected=$(printf '%s\n' "$selected" | while IFS= read -r rel; do
+        realpath -m --relative-to="$initial_cwd" "$final_cwd/$rel"
+    done)
+fi
+
+rm -f /tmp/fzf-hidden-state /tmp/fzf-depth-state /tmp/fzf-cwd-state /tmp/fzf-init-cwd-state
 ueberzugpp cmd -s "$SOCKET" -a exit 2>/dev/null
 
 echo $selected

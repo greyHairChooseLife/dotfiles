@@ -12,23 +12,28 @@ PANE_CMD=$(tmux display-message -p -t "$TARGET_PANE" '#{pane_current_command}')
 echo "0" > /tmp/rg-fzf-hidden-state
 echo "0" > /tmp/rg-fzf-glob-mode-state
 echo "" > /tmp/rg-fzf-glob-state
-tmux display-message -p -t "$TARGET_PANE" '#{pane_current_path}' | tr -d '\n' > /tmp/rg-fzf-cwd
+pane_cwd=$(tmux display-message -p -t "$TARGET_PANE" '#{pane_current_path}')
+curr_dir=${pane_cwd/$HOME/\~}
+echo "$pane_cwd" > /tmp/rg-fzf-cwd
+echo "$pane_cwd" > /tmp/rg-fzf-init-cwd
 
 cleanup() {
-    rm -f /tmp/rg-fzf-hidden-state /tmp/rg-fzf-glob-mode-state /tmp/rg-fzf-glob-state /tmp/rg-fzf-cwd
+    rm -f /tmp/rg-fzf-hidden-state /tmp/rg-fzf-glob-mode-state /tmp/rg-fzf-glob-state /tmp/rg-fzf-cwd /tmp/rg-fzf-init-cwd
 }
 trap cleanup EXIT
 
 selected=$(fzf --ansi --multi \
         --disabled \
-        --prompt "Search> " \
-        --header '<Ctrl+f>: peek, <Alt+h>: hidden/ignored, <Alt+g>: glob' \
+        --prompt "Search [${curr_dir}]> " \
+        --header '<Alt+.>/<Alt+,>: parent/reset, <Ctrl+f>: peek, <Alt+h>: hidden, <Alt+g>: glob' \
         --delimiter ':' \
         --preview "bash $libexec/rg_preview {1} {2}" \
         --preview-window 'right:60%:+{2}-5' \
         --bind "start:reload(bash $libexec/rg_search)" \
         --bind "change:reload(bash $libexec/rg_search {q} || true)" \
         --bind "alt-h:transform:bash $libexec/rg_reload toggle-hidden" \
+        --bind "alt-.:transform:bash $libexec/rg_reload up" \
+        --bind "alt-,:transform:bash $libexec/rg_reload reset" \
         --bind "alt-g:change-prompt(glob> )+clear-query+execute-silent(echo 1 > /tmp/rg-fzf-glob-mode-state)" \
         --bind "enter:transform:
                 GLOB_MODE=\$(cat /tmp/rg-fzf-glob-mode-state);
@@ -48,7 +53,13 @@ selected=$(fzf --ansi --multi \
 
 [[ -z "$selected" ]] && exit 0
 
+final_cwd=$(cat /tmp/rg-fzf-cwd 2>/dev/null || echo "$pane_cwd")
 entries=$(echo "$selected" | awk -F: '{print $1":"$2}')
+if [[ -n "$entries" && "$final_cwd" != "$pane_cwd" ]]; then
+    entries=$(printf '%s\n' "$entries" | while IFS=: read -r file line; do
+        printf '%s:%s\n' "$(realpath -m --relative-to="$pane_cwd" "$final_cwd/$file")" "$line"
+    done)
+fi
 
 if [[ "$CC" -eq 1 ]]; then
     refs=$(echo "$entries" | sed 's/^/@/' | tr '\n' ' ')

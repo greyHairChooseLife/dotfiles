@@ -3,7 +3,7 @@
 다른 feature가 공통으로 쓰는 기반 기능. feature 안에 가두면 그 feature를 끌 때 다른 곳이 함께
 깨지므로, 전역 경로에 둔다.
 
--   `bin/find_file`: fzf로 파일을 고르는 공용 선택기. PATH에 있어 어떤 스크립트든 `find_file`로 호출한다
+-   `bin/find_file`: fzf로 파일을 고르는 공용 선택기. PATH에 있어 어떤 스크립트든 `find_file`로 호출한다. `Alt+.`/`Alt+,`로 검색 root를 부모/초기 cwd로 이동하고, 결과는 초기 cwd 기준 상대 경로로 출력한다
 -   `libexec/base/show_spinner`: 진행 표시 helper. `~/.local/libexec/base/show_spinner`
 
 ## 전역 helper 경로 규약
@@ -23,6 +23,7 @@
 | 경로 | 역할 |
 | --- | --- |
 | `bin/find_file` | 파일 선택기 |
+| `libexec/find_file_reload` | `find_file`의 root/depth/hidden 상태 갱신 + fzf 액션 문자열 생성 |
 | `libexec/show_spinner` | 진행 표시 |
 | `install.sh` | `bin/*` → `~/.local/bin`, `libexec/*` → `~/.local/libexec/base` |
 | `uninstall.sh` | 역순 제거 |

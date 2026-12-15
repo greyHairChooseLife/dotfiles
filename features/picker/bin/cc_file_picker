@@ -7,49 +7,40 @@ pane_pid=$(tmux display-message -t "$TARGET_PANE" -p '#{pane_pid}')
 pane_cwd=$(readlink -f /proc/$pane_pid/cwd 2>/dev/null || tmux display-message -t "$TARGET_PANE" -p '#{pane_current_path}')
 pane_cmd=$(tmux display-message -t "$TARGET_PANE" -p '#{pane_current_command}')
 [[ "$pane_cmd" =~ ^(claude|pi)$ ]] && CC=1 || CC=0
+libexec="${DOTFILES_LIBEXEC:-$HOME/.local/libexec}/picker"
 curr_dir=${pane_cwd/$HOME/\~}
 initial_depth=1
 
 echo "0" > /tmp/cc-fzf-hidden-state
 echo "$initial_depth" > /tmp/cc-fzf-depth-state
 echo "$pane_cwd" > /tmp/cc-fzf-cwd-state
+echo "$pane_cwd" > /tmp/cc-fzf-init-cwd-state
 
 cleanup() {
-    rm -f /tmp/cc-fzf-hidden-state /tmp/cc-fzf-depth-state /tmp/cc-fzf-cwd-state
+    rm -f /tmp/cc-fzf-hidden-state /tmp/cc-fzf-depth-state /tmp/cc-fzf-cwd-state /tmp/cc-fzf-init-cwd-state
 }
 trap cleanup EXIT
 
 selected=$(fd --type file --max-depth $initial_depth --base-directory "$pane_cwd" | sort \
     | fzf --multi \
         --prompt "Files (--depth=${initial_depth}) & ${curr_dir}/" \
-        --header '<Ctrl+f>: open in nvim, <Alt+h>: toggle hidden, <Alt+1~3>: depth' \
-        --preview "bat --color=always --plain $pane_cwd/{}" \
+        --header '<Alt+.>/<Alt+,>: parent/reset, <Ctrl+f>: open, <Alt+h>: hidden, <Alt+1~3>: depth' \
+        --preview 'CWD=$(cat /tmp/cc-fzf-cwd-state); bat --color=always --plain "$CWD"/{}' \
         --preview-window 'hidden' \
-        --bind "ctrl-f:execute(nvim -O $pane_cwd/{+})" \
-        --bind "alt-h:transform:
-            HIDDEN=\$(cat /tmp/cc-fzf-hidden-state);
-            DEPTH=\$(cat /tmp/cc-fzf-depth-state);
-            CWD=\$(cat /tmp/cc-fzf-cwd-state);
-            if [[ \$HIDDEN -eq 0 ]]; then
-                echo 'reload(fd --type file --hidden -I --max-depth '\$DEPTH' --base-directory '\$CWD' | sort)+change-prompt((+hidden) Files (--depth='\$DEPTH') & ${curr_dir}/)+execute-silent(echo 1 > /tmp/cc-fzf-hidden-state)';
-            else
-                echo 'reload(fd --type file --max-depth '\$DEPTH' --base-directory '\$CWD' | sort)+change-prompt(Files (--depth='\$DEPTH') & ${curr_dir}/)+execute-silent(echo 0 > /tmp/cc-fzf-hidden-state)';
-            fi" \
-        --bind "alt-1:transform:
-            HIDDEN=\$(cat /tmp/cc-fzf-hidden-state);
-            CWD=\$(cat /tmp/cc-fzf-cwd-state);
-            HIDDEN_FLAG=''; PROMPT=''; [[ \$HIDDEN -eq 1 ]] && HIDDEN_FLAG='--hidden -I' && PROMPT='(+hidden) ';
-            echo 'reload(fd --type file '\$HIDDEN_FLAG' --max-depth 1 --base-directory '\$CWD' | sort)+change-prompt('\$PROMPT'Files (--depth=1) & ${curr_dir}/)+execute-silent(echo 1 > /tmp/cc-fzf-depth-state)'" \
-        --bind "alt-2:transform:
-            HIDDEN=\$(cat /tmp/cc-fzf-hidden-state);
-            CWD=\$(cat /tmp/cc-fzf-cwd-state);
-            HIDDEN_FLAG=''; PROMPT=''; [[ \$HIDDEN -eq 1 ]] && HIDDEN_FLAG='--hidden -I' && PROMPT='(+hidden) ';
-            echo 'reload(fd --type file '\$HIDDEN_FLAG' --max-depth 2 --base-directory '\$CWD' | sort)+change-prompt('\$PROMPT'Files (--depth=2) & ${curr_dir}/)+execute-silent(echo 2 > /tmp/cc-fzf-depth-state)'" \
-        --bind "alt-3:transform:
-            HIDDEN=\$(cat /tmp/cc-fzf-hidden-state);
-            CWD=\$(cat /tmp/cc-fzf-cwd-state);
-            HIDDEN_FLAG=''; PROMPT=''; [[ \$HIDDEN -eq 1 ]] && HIDDEN_FLAG='--hidden -I' && PROMPT='(+hidden) ';
-            echo 'reload(fd --type file '\$HIDDEN_FLAG' --base-directory '\$CWD' | sort)+change-prompt('\$PROMPT'Files (--depth=end) & ${curr_dir}/)+execute-silent(echo 999 > /tmp/cc-fzf-depth-state)'")
+        --bind "ctrl-f:execute(CWD=\$(cat /tmp/cc-fzf-cwd-state); nvim -O \"\$CWD\"/{+})" \
+        --bind "alt-h:transform:bash $libexec/cc_reload toggle-hidden" \
+        --bind "alt-1:transform:bash $libexec/cc_reload 1" \
+        --bind "alt-2:transform:bash $libexec/cc_reload 2" \
+        --bind "alt-3:transform:bash $libexec/cc_reload 3" \
+        --bind "alt-.:transform:bash $libexec/cc_reload up" \
+        --bind "alt-,:transform:bash $libexec/cc_reload reset")
+
+final_cwd=$(cat /tmp/cc-fzf-cwd-state 2>/dev/null || echo "$pane_cwd")
+if [[ -n "$selected" && "$final_cwd" != "$pane_cwd" ]]; then
+    selected=$(printf '%s\n' "$selected" | while IFS= read -r rel; do
+        realpath -m --relative-to="$pane_cwd" "$final_cwd/$rel"
+    done)
+fi
 
 [[ -z "$selected" ]] && exit 0
 
