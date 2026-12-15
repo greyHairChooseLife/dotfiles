@@ -42,10 +42,10 @@ resize-overlay = never
 # alacritty has no tab bar; ghostty's GTK one appears at the second tab.
 window-show-tab-bar = never
 
-# i3 (super+CR) opens a fresh instance pinned to $HOME, while ctrl+shift+n inside a
-# running instance inherits the focused window's cwd. The inherit flag is global
-# and beats working-directory, so the i3 launch has to skip single-instance to
-# keep "new terminal = $HOME".
+# ctrl+shift+n inherits the focused window's cwd; i3 (super+CR) uses
+# `ghostty +new-window --working-directory=$HOME`, whose override is applied
+# after inheritance, so "new terminal = $HOME" holds while staying in the
+# single instance.
 window-inherit-working-directory = true
 working-directory = home
 
