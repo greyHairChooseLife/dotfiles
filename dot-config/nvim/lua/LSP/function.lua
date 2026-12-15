@@ -68,34 +68,68 @@ function RestartLsp()
     do_restart(names)
 end
 
-function CopyDiagnosticsAtLine()
-    local pos = vim.api.nvim_win_get_cursor(0) -- 현재 커서 위치 가져오기
-    local line = pos[1] - 1 -- 0-based 인덱스
+local severity_label = {
+    [vim.diagnostic.severity.ERROR] = "ERROR",
+    [vim.diagnostic.severity.WARN] = "WARN",
+    [vim.diagnostic.severity.INFO] = "INFO",
+    [vim.diagnostic.severity.HINT] = "HINT",
+}
 
-    -- 현재 라인의 모든 diagnostics 가져오기
-    local diagnostics = vim.diagnostic.get(0, { lnum = line })
+function CopyDiagnosticsInRange()
+    local mode = vim.fn.mode()
+    local start_line, end_line
+
+    if mode:match("[vV\22]") then
+        -- 매핑 실행 중에는 아직 visual 상태이고 '< '> 마크는 비어 있다.
+        -- 실시간 선택은 getpos("v")와 getpos(".")에 있다.
+        local s = vim.fn.getpos("v")[2]
+        local e = vim.fn.getpos(".")[2]
+        start_line, end_line = math.min(s, e), math.max(s, e)
+        vim.cmd("normal! \27")
+    else
+        start_line = vim.fn.line(".")
+        end_line = start_line
+    end
+
+    local diagnostics = {}
+    for _, diag in ipairs(vim.diagnostic.get(0)) do
+        local lnum = diag.lnum + 1
+        if lnum >= start_line and lnum <= end_line then
+            diagnostics[#diagnostics + 1] = diag
+        end
+    end
 
     if #diagnostics == 0 then
-        print("No diagnostics on current line")
+        vim.notify(string.format("No diagnostics in lines %d-%d", start_line, end_line), vim.log.levels.INFO)
         return nil
     end
 
-    -- 진단 정보를 lnum, col 순서로 정렬
+    -- 진단 정보를 lnum, col, severity 순서로 정렬
     table.sort(diagnostics, function(a, b)
-        if a.lnum == b.lnum then return a.col < b.col end
-        return a.lnum < b.lnum
+        if a.lnum ~= b.lnum then return a.lnum < b.lnum end
+        if a.col ~= b.col then return a.col < b.col end
+        return a.severity < b.severity
     end)
 
     -- 모든 메시지를 한 줄씩 연결
     local messages = {}
     for _, diag in ipairs(diagnostics) do
-        table.insert(messages, string.format("[%d:%d] %s", diag.lnum + 1, diag.col, diag.message))
+        messages[#messages + 1] = string.format(
+            "[%d:%d] %s: %s",
+            diag.lnum + 1,
+            diag.col + 1,
+            severity_label[diag.severity] or tostring(diag.severity),
+            diag.message
+        )
     end
     local all_messages = table.concat(messages, "\n")
 
     -- 클립보드에 복사
     vim.fn.setreg("+", all_messages)
-    print("Copied diagnostics for line " .. (line + 1) .. ":\n" .. all_messages)
+    vim.notify(
+        string.format("Copied %d diagnostics (lines %d-%d)", #diagnostics, start_line, end_line),
+        vim.log.levels.INFO
+    )
     return all_messages
 end
 
