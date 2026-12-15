@@ -76,14 +76,68 @@ local function confirm_terminal_exit(bufs)
     return vim.fn.confirm(prompt, "&Yes\n&No", 2) == 1
 end
 
--- Close only the current window (qq semantics). Unsaved/terminal guards apply
--- only when this window is the last real window of the whole session; closing
--- any other window/tab leaves modified buffers hidden and terminal jobs alive.
+local function visible_buffers()
+    local out = {}
+    for _, win in ipairs(vim.api.nvim_list_wins()) do
+        out[vim.api.nvim_win_get_buf(win)] = true
+    end
+    return out
+end
+
+local function hidden_protected_buffer_exists(bufnr)
+    local visible = visible_buffers()
+    for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+        if buf ~= bufnr and not visible[buf] and vim.api.nvim_buf_is_valid(buf) and vim.api.nvim_buf_is_loaded(buf) then
+            if vim.bo[buf].modified or terminal_job_running(buf) then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+local function next_hidden_listed_buffer(bufnr)
+    local visible = visible_buffers()
+    local bufs = vim.api.nvim_list_bufs()
+    local start = 1
+    for i, buf in ipairs(bufs) do
+        if buf == bufnr then
+            start = i + 1
+            break
+        end
+    end
+    local function candidate(buf)
+        return buf ~= bufnr
+            and not visible[buf]
+            and vim.api.nvim_buf_is_valid(buf)
+            and vim.api.nvim_buf_is_loaded(buf)
+            and vim.bo[buf].buflisted
+    end
+    for i = 0, #bufs - 1 do
+        local buf = bufs[((start - 1 + i) % #bufs) + 1]
+        if candidate(buf) then return buf end
+    end
+end
+
+-- Close only the current window (qq semantics). Guards apply only when this is
+-- the last real window of the whole session. If hidden protected buffers exist
+-- (modified or running terminal), show the next hidden buffer in order instead
+-- of warning; the current buffer becomes hidden and state is preserved.
 local function close_window_like_qq(bufnr, winid)
     local win = winid or vim.api.nvim_get_current_win()
     local is_float = vim.api.nvim_win_get_config(win).relative ~= ""
 
     if not is_float and session_last_real_window() then
+        local current_protected = vim.bo[bufnr].modified or terminal_job_running(bufnr)
+        local hidden_protected = hidden_protected_buffer_exists(bufnr)
+        if current_protected or hidden_protected then
+            local target = next_hidden_listed_buffer(bufnr)
+            if target then
+                vim.api.nvim_win_set_buf(win, target)
+                return
+            end
+        end
+
         local running_terms = running_terminal_buffers()
         if #running_terms > 0 and not confirm_terminal_exit(running_terms) then
             return
