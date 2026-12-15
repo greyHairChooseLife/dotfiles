@@ -76,6 +76,46 @@ function TerminalJobAlive(buf)
     return vim.api.nvim_buf_is_valid(buf) and vim.bo[buf].buftype == "terminal" and job_alive(buf)
 end
 
+local function proc_stat_fields(pid)
+    local fd = vim.uv.fs_open("/proc/" .. pid .. "/stat", "r", 0)
+    if not fd then
+        return nil
+    end
+    local data = vim.uv.fs_read(fd, 4096, 0)
+    vim.uv.fs_close(fd)
+    if not data then
+        return nil
+    end
+    local rest = data:match("%)%s+(.*)$")
+    if not rest then
+        return nil
+    end
+    return vim.split(rest, "%s+")
+end
+
+-- True when a foreground process group other than the shell owns the tty.
+-- An idle shell prompt has tpgid == shell pgrp and is not considered busy.
+function TerminalJobRunning(buf)
+    buf = (buf == nil or buf == 0) and vim.api.nvim_get_current_buf() or buf
+    if not vim.api.nvim_buf_is_valid(buf) or vim.bo[buf].buftype ~= "terminal" then
+        return false
+    end
+    local id = vim.b[buf].terminal_job_id
+    if not id then
+        return false
+    end
+    local ok, pid = pcall(vim.fn.jobpid, id)
+    if not ok or pid == 0 then
+        return false
+    end
+    local fields = proc_stat_fields(pid)
+    if not fields or #fields < 6 then
+        return false
+    end
+    local pgrp, tpgid = fields[3], fields[6]
+    return tpgid ~= "0" and tpgid ~= pgrp
+end
+
 -- /proc files report size 0, so read a fixed window instead of fstat().size
 local function proc_args(pid)
     local fd = vim.uv.fs_open("/proc/" .. pid .. "/cmdline", "r", 0)

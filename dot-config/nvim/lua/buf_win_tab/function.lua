@@ -9,21 +9,18 @@ M.config = {
     float_default_col = 45,
 }
 
-local function terminal_job_alive(buf)
+local function terminal_job_running(buf)
     if vim.bo[buf].buftype ~= "terminal" then return false end
-    if type(TerminalJobAlive) == "function" then return TerminalJobAlive(buf) end
-    local id = vim.b[buf].terminal_job_id
-    if not id then return false end
-    local ok, pid = pcall(vim.fn.jobpid, id)
-    return ok and pid ~= 0
+    if type(TerminalJobRunning) == "function" then return TerminalJobRunning(buf) end
+    return false
 end
 
 local function confirm_close_terminal(buf)
-    if not terminal_job_alive(buf) then return true end
+    if not terminal_job_running(buf) then return true end
     local name = vim.fn.bufname(buf)
     local display = name == "" and ("[" .. buf .. "]") or vim.fn.fnamemodify(name, ":t")
-    local prompt = ("Terminal job is still running: %s\nClose terminal buffer?"):format(display)
-    return vim.fn.confirm(prompt, "&Close\n&Cancel", 2) == 1
+    local prompt = ("Terminal process is still running: %s\nKill terminal job and close buffer?"):format(display)
+    return vim.fn.confirm(prompt, "&Yes\n&No", 2) == 1
 end
 
 local function close_current_window(bufnr, winid)
