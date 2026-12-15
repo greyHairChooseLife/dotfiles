@@ -14,6 +14,22 @@ return {
             opts = { timeout = 200 },
         },
     },
+    config = function(_, opts)
+        require("noice").setup(opts)
+        -- Noice's confirm message is deduplicated by ui.state when the same
+        -- prompt repeats; the second confirm then falls back to cmdline_input.
+        -- Always clear the msg_show state before handling a confirm.
+        local ok, Msg = pcall(require, "noice.ui.msg")
+        if ok and not Msg._confirm_dedupe_patched then
+            local State = require("noice.ui.state")
+            local orig_on_confirm = Msg.on_confirm
+            Msg.on_confirm = function(event, kind, content)
+                State.clear(event)
+                return orig_on_confirm(event, kind, content)
+            end
+            Msg._confirm_dedupe_patched = true
+        end
+    end,
     opts = {
         lsp = {
             progress = {
