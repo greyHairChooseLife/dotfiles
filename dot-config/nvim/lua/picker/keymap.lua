@@ -68,7 +68,16 @@ map("n", ",.C", function()
         },
     })
 end)
-map("n", ",.r", function() default.registers({ layout = "select" }) end)
+map("n", ",.r", function()
+    default.registers({
+        layout = "select",
+        win = {
+            -- <S-CR>: 선택 항목을 커서 위치에 바로 붙여넣기 (snacks `put` 액션)
+            input = { keys = { ["<S-CR>"] = { "put", mode = { "n", "i" } } } },
+            list = { keys = { ["<S-CR>"] = "put" } },
+        },
+    })
+end)
 map("n", ",.q", function() default.qflist({ layout = "right" }) end)
 local marks_filter = function(item) return item.label:match("^[a-zA-Z]$") and item or false end
 map("n", ",.m", function() default.marks({ global = false, layout = "right", transform = marks_filter }) end)
