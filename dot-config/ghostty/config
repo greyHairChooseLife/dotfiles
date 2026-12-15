@@ -125,7 +125,7 @@ bell-features = no-attention,no-title
 # keybind = alt+shift+k=scroll_page_lines:-7
 # keybind = alt+shift+j=scroll_page_lines:7
 
-# Same bytes as alacritty's Shift+Return binding (linebreak in claude_code).
+# Same bytes as alacritty's Shift+Return binding (linebreak in pi).
 keybind = shift+enter=csi:13;2u
 
 # Free Ctrl+Shift+arrows for tmux (bind -n C-S-up/down = switch-client, C-S-left/right

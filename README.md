@@ -51,7 +51,7 @@ dotfiles/
 | --- | --- |
 | `base` | 공용 기반: `find_file`, `show_spinner` |
 | `battery` | 배터리 30/10/5%에서 dunst 알림 (`battery-notify` + user timer) |
-| `picker` | fzf 선택 → tmux pane에 경로 입력 (`cc_file_picker`, `find_file_tmux`, `rg_picker`), 디렉토리 이동 (`find_dir`) |
+| `picker` | fzf 선택 → tmux pane에 경로 입력 (`agent_file_picker`, `find_file_tmux`, `rg_picker`), 디렉토리 이동 (`find_dir`) |
 | `code-search` | 검색 결과를 nvim으로 (`rg_fzf_search`, `sg_fzf_search`) |
 | `keyboard` | 내장/BT 키보드 전환 (`btkb`) |
 | `lid` | suspend 시 aven 보고서와 timew 정지, resume 시 floating nvim |

@@ -1,9 +1,9 @@
 # picker
 
-fzf로 파일이나 검색 결과를 고른 뒤 tmux pane에 경로를 입력한다. pane이 `claude`/`pi`면
-`@file:line` 형식으로, 아니면 `file:line`으로 보낸다.
+fzf로 파일이나 검색 결과를 고른 뒤 tmux pane에 경로를 입력한다. pane이 `pi`면
+파일은 `@path`, 검색은 `@file:line` 형식으로 보내고, 아니면 `path` / `file:line`으로 보낸다.
 
--   `cc_file_picker <pane>`: 파일 선택 → `@path`
+-   `agent_file_picker <pane>`: 파일 선택 → `@path`
 -   `find_file_tmux <pane>`: 파일 선택 → path (`find_file` 사용)
 -   `rg_picker <pane>`: ripgrep+fzf → `@file:line` 또는 `file:line`
 
@@ -17,10 +17,10 @@ pane에 보내는 경로는 원래 pane cwd 기준 상대 경로로 변환한다
 
 | 경로 | 역할 |
 | --- | --- |
-| `bin/cc_file_picker` | 파일 선택 + `@path` 입력 |
+| `bin/agent_file_picker` | 파일 선택 + `@path` 입력 |
 | `bin/find_file_tmux` | 파일 선택 + path 입력 |
 | `bin/rg_picker` | 검색 + `file:line` 입력 |
-| `libexec/cc_reload` | `cc_file_picker`의 root/depth/hidden 상태 갱신 + fzf 액션 문자열 생성 |
+| `libexec/agent_reload` | `agent_file_picker`의 root/depth/hidden 상태 갱신 + fzf 액션 문자열 생성 |
 | `libexec/rg_search` | 현재 query/hidden/glob 상태로 rg 실행 |
 | `libexec/rg_preview` | 결과 미리보기 (bat) |
 | `libexec/rg_reload` | `rg_picker`의 root/hidden/glob 상태 갱신 + fzf reload 액션 문자열 생성 |

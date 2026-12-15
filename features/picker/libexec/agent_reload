@@ -1,12 +1,12 @@
 #!/bin/bash
-# Helper for cc_file_picker: updates state and prints fzf reload + prompt actions.
-# Usage: cc_reload <toggle-hidden|1|2|3|up|reset>
+# Helper for agent_file_picker: updates state and prints fzf reload + prompt actions.
+# Usage: agent_reload <toggle-hidden|1|2|3|up|reset>
 set -u
 
-HIDDEN_STATE=/tmp/cc-fzf-hidden-state
-DEPTH_STATE=/tmp/cc-fzf-depth-state
-CWD_STATE=/tmp/cc-fzf-cwd-state
-INIT_CWD_STATE=/tmp/cc-fzf-init-cwd-state
+HIDDEN_STATE=/tmp/agent-fzf-hidden-state
+DEPTH_STATE=/tmp/agent-fzf-depth-state
+CWD_STATE=/tmp/agent-fzf-cwd-state
+INIT_CWD_STATE=/tmp/agent-fzf-init-cwd-state
 
 ACTION="${1:-}"
 HIDDEN=$(cat "$HIDDEN_STATE" 2>/dev/null || echo 0)

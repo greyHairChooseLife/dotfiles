@@ -22,7 +22,7 @@ tmux send-keys -t $WINDOW_NAME "name_pane plan && vi docs/" Enter
 
 # LLM
 tmux split-window -t $WINDOW_NAME -h -c "$PWD"
-tmux send-keys -t $WINDOW_NAME "name_pane LLM && claude" Enter
+tmux send-keys -t $WINDOW_NAME "name_pane LLM && pi" Enter
 
 # Server
 tmux split-window -t $WINDOW_NAME -h -c "$PWD"
