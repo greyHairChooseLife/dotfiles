@@ -16,12 +16,21 @@ map("n", "K", function()
     })
 end, opt)
 
+local function jump_float(count)
+    vim.diagnostic.jump({
+        count = count,
+        on_jump = function(_, bufnr)
+            vim.diagnostic.open_float({ bufnr = bufnr, scope = "cursor", focus = false })
+        end,
+    })
+end
+
 map("n", "dn", function()
-    vim.diagnostic.jump({ count = 1, float = true })
+    jump_float(1)
     -- ToggleVirtualText({ force = "on" })
 end, opt)
 map("n", "dp", function()
-    vim.diagnostic.jump({ count = -1, float = true })
+    jump_float(-1)
     -- ToggleVirtualText({ force = "on" })
 end, opt)
 map("n", "dK", function()
