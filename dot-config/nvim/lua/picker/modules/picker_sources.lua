@@ -485,10 +485,7 @@ M.buffers = function()
 end
 M.buffers_term_only = function()
     local config = {
-        layout = {
-            preset = "bottom",
-            -- fullscreen = true,
-        },
+        layout = { preset = "right_dropdown" },
         title = "TERMINAL",
         current = true,
         filter = {
