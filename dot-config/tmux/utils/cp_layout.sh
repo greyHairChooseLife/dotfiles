@@ -14,5 +14,5 @@ if [[ -z $layout ]]; then
         exit 1
 fi
 
-printf '%s\n' "$layout" | tee >(xclip -selection clipboard)
+printf '%s\n' "$layout" | "$HOME/.local/bin/clipboard-copy"
 tmux display-message "layout copyed"

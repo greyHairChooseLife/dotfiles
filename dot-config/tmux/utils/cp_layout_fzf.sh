@@ -11,5 +11,5 @@ windows=$(printf 'list-windows -F "#{window_index}: #{window_name}\t#{window_lay
 selected=$(printf '%s\n' "$windows" | fzf --prompt='window> ')
 
 if [[ -n $selected ]]; then
-        printf '%s\n' "${selected#*$'\t'}" | tee >(xclip -selection clipboard)
+        printf '%s\n' "${selected#*$'\t'}" | "$HOME/.local/bin/clipboard-copy"
 fi

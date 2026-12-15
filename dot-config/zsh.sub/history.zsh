@@ -65,8 +65,8 @@ per_process_history() {
             --preview 'printf %s {2}' \
             --preview-window 'down,3,hidden,wrap' \
             --bind 'enter:clear-selection+accept' \
-            --bind 'ctrl-e:execute(printf "%s" {2} | xclip -selection clipboard)+abort' \
-            --bind 'alt-e:execute(printf "%s" {2} | xclip -selection clipboard)' \
+            --bind "ctrl-e:execute(printf \"%s\" {2} | $_fzf_copy_cmd)+abort" \
+            --bind "alt-e:execute(printf \"%s\" {2} | $_fzf_copy_cmd)" \
             --bind "alt-1:put(${pwd_escaped})" \
             --bind "alt-2:put(${today})" \
             --bind "alt-3:reload(zsh-history list-process --reverse ${pid})" \
@@ -109,8 +109,8 @@ global_history() {
             --preview 'printf %s {2}' \
             --preview-window 'down,3,hidden,wrap' \
             --bind 'enter:clear-selection+accept' \
-            --bind 'ctrl-e:execute(printf "%s" {2} | xclip -selection clipboard)+abort' \
-            --bind 'alt-e:execute(printf "%s" {2} | xclip -selection clipboard)' \
+            --bind "ctrl-e:execute(printf \"%s\" {2} | $_fzf_copy_cmd)+abort" \
+            --bind "alt-e:execute(printf \"%s\" {2} | $_fzf_copy_cmd)" \
             --bind "alt-1:put(${pwd_escaped})" \
             --bind "alt-2:put(${today})" \
             --bind "alt-3:reload(zsh-history list-global --reverse)" \

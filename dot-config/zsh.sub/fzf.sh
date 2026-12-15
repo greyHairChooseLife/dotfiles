@@ -1,8 +1,5 @@
-# TMUX 환경 여부에 따라 복사 명령어 결정
-_fzf_copy_cmd="xclip -selection clipboard"
-if [[ -n "$TMUX" ]]; then
-    _fzf_copy_cmd="tmux load-buffer -w -"
-fi
+# 실행 시점의 환경(tmux popup 포함)에 맞춰 클립보드 명령을 고르는 helper
+_fzf_copy_cmd="$HOME/.local/bin/clipboard-copy"
 
 # alias fzf='fzf-tmux'
 
@@ -19,7 +16,7 @@ export FZF_DEFAULT_OPTS="
   --bind 'shift-tab:toggle-down'
   --bind 'ctrl-e:execute(printf \"%s\n\" {+} | tac | $_fzf_copy_cmd)+abort'
   --bind 'alt-e:execute(printf \"%s\n\" {+} | tac | $_fzf_copy_cmd)'
-  --bind 'ctrl-alt-w:execute(echo {+} | xargs -d \" \" -I{} printf \"%s\\n\" {} | tac | xclip -selection clipboard)'
+  --bind 'ctrl-alt-w:execute(echo {+} | xargs -d \" \" -I{} printf \"%s\\n\" {} | tac | $_fzf_copy_cmd)'
   --color='
     hl:#1e90ff,
     hl+:#1e90ff,

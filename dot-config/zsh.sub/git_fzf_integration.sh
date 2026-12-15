@@ -22,8 +22,8 @@ look_branch_or_tag() {
                 --no-hscroll --no-multi -n 2 --ansi \
                 --header="$header" \
                 --preview="git --no-pager log -150 --pretty=format:%s '..{2}'" \
-                --bind 'ctrl-e:execute(printf "%s" {2} | xclip -selection clipboard)+abort' \
-                --bind 'alt-e:execute(printf "%s" {2} | xclip -selection clipboard)'
+                --bind "ctrl-e:execute(printf \"%s\" {2} | $_fzf_copy_cmd)+abort" \
+                --bind "alt-e:execute(printf \"%s\" {2} | $_fzf_copy_cmd)"
     ) || return
 
     git checkout $(awk '{print $2}' <<< "$target")
@@ -45,8 +45,8 @@ look_commit() {
                 --no-sort --tiebreak=index --no-multi --ansi \
                 --header="$header" \
                 --preview="$_viewGitLogLine" \
-                --bind "ctrl-e:execute($_gitLogLineToHash | xclip -selection clipboard)+abort" \
-                --bind "alt-e:execute($_gitLogLineToHash | xclip -selection clipboard)"
+                --bind "ctrl-e:execute($_gitLogLineToHash | $_fzf_copy_cmd)+abort" \
+                --bind "alt-e:execute($_gitLogLineToHash | $_fzf_copy_cmd)"
     )
 
     git log -p -1 $(echo "$commit" | sed "s/ .*//") | delta

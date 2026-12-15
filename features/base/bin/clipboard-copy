@@ -1,0 +1,26 @@
+#!/bin/bash
+# Copy stdin to the active clipboard, dropping one trailing linefeed.
+# Inside tmux use tmux's buffer + OSC 52 so the clipboard survives popup exit.
+set -u
+
+# Rebuild the input without its final record separator, preserving internal newlines.
+trim_trailing_newline() {
+    awk 'NR > 1 { printf "\n" } { printf "%s", $0 }'
+}
+
+if [[ -n "${TMUX:-}" ]]; then
+    trim_trailing_newline | tmux load-buffer -w -
+    exit "${PIPESTATUS[1]}"
+fi
+
+if [[ -n "${WAYLAND_DISPLAY:-}" ]] && command -v wl-copy >/dev/null 2>&1; then
+    trim_trailing_newline | wl-copy
+    exit "${PIPESTATUS[1]}"
+fi
+
+if command -v xclip >/dev/null 2>&1; then
+    trim_trailing_newline | xclip -selection clipboard
+    exit "${PIPESTATUS[1]}"
+fi
+
+exit 1
