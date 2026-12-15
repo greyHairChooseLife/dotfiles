@@ -78,44 +78,25 @@ end
 
 map("n", "<Space><Space>", ToggleBracket, { buffer = true })
 
--- callouts
-map("i", ",,qt", function()
-    vim.api.nvim_put({ "> [!qt] ", ">   󱞪 " }, "c", false, true)
+-- MEMO:: callout/표준 양식은 snippets/markdown.json. render-markdown 표준 방식 확정 시 prefix/body 재조정.
+-- ,t ,d ,D는 markdown 전용. 코드 주석 ,,T..는 lua/qol/snip.lua 유지.
+map("i", ",t", function()
+    vim.api.nvim_put({ "- [ ]   " }, "c", false, true)
+end, { noremap = true, silent = true, buffer = true })
 
-    -- 커서를 [!qt]의 q 뒤로 이동
-    local row = unpack(vim.api.nvim_win_get_cursor(0))
-    vim.api.nvim_win_set_cursor(0, { row - 1, 10 })
-end)
+map("i", ",d", function()
+    local date_text = vim.fn.system('date "+%Y-%m-%d"'):gsub("\n$", "")
+    vim.api.nvim_put({ date_text }, "c", false, true)
+end, { noremap = true, silent = true, buffer = true })
 
-map("i", ",,td", function()
-    local date = vim.fn.system('date "+%Y-%m-%d"')
-    date = date:gsub("\n$", "")
-    vim.api.nvim_put({ "> [!td]", ">", "> - [ ] aaa", "> - [ ] bbb" }, "c", false, true)
-
-    -- 커서를 [!qt]의 q 뒤로 이동
-    -- local row = unpack(vim.api.nvim_win_get_cursor(0))
-    -- vim.api.nvim_win_set_cursor(0, { row - 1, 10 })
-    vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<Esc>", true, false, true), "n", false)
-end)
-
-map("i", ",,rf", function() vim.api.nvim_put({ "> [!rf]", "> ", "> " }, "c", false, true) end)
-
-map("i", ",,nt", function() vim.api.nvim_put({ "> [!NOTE]", ">", "> " }, "c", false, true) end)
-
-map("i", ",,lg", function()
-    local date = vim.fn.system('date "+%Y-%m-%d"')
-    date = date:gsub("\n$", "")
-    -- vim.api.nvim_put({ "> [!lg] Log " .. date, "> - " }, 'c', false, true)
-    vim.api.nvim_put({ "> [!lg] " .. date, "> " }, "c", false, true)
-
-    -- 커서를 [!qt]의 q 뒤로 이동
-    -- local row = unpack(vim.api.nvim_win_get_cursor(0))
-    -- vim.api.nvim_win_set_cursor(0, { row - 1, 10 })
-end)
-
-map("i", ",,cn", function() vim.api.nvim_put({ "> [!cn] 개념정리", "> ", "> " }, "c", false, true) end)
-
-map("i", ",,co", function() vim.api.nvim_put({ "> [!" }, "c", false, true) end)
+map("i", ",D", function()
+    local days = { Sun = "일", Mon = "월", Tue = "화", Wed = "수", Thu = "목", Fri = "금", Sat = "토" }
+    local eng_day = vim.fn.system('date "+%a"'):gsub("\n$", "")
+    local kor_day = "(" .. (days[eng_day] or eng_day) .. ")"
+    local date_text = vim.fn.system('date "+%Y-%m-%d"'):gsub("\n$", "")
+    local time_text = vim.fn.system('date "+%H:%M"'):gsub("\n$", "")
+    vim.api.nvim_put({ date_text .. " " .. kor_day .. " " .. time_text }, "c", false, true)
+end, { noremap = true, silent = true, buffer = true })
 
 map("v", "<C-b>", ":lua require('markdowny').bold()<cr>", { buffer = true })
 map("v", "<C-i>", ":lua require('markdowny').italic()<cr>", { buffer = true })

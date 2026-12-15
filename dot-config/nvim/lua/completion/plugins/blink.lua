@@ -348,6 +348,8 @@ return {
                 markdown = {
                     "lsp",
                     "zk_frontmatter",
+                    "path",
+                    "snippets",
                     "dictionary" --[[ , "thesaurus" ]],
                 },
                 vimwiki = { "dictionary" },

@@ -1,0 +1,62 @@
+{
+    "callout qt": {
+        "prefix": ",,qt",
+        "body": ["> [!qt] $0", ">   "],
+        "description": "Callout: question"
+    },
+    "callout td": {
+        "prefix": ",,td",
+        "body": ["> [!td]", ">", "> - [ ] ${1:aaa}", "> - [ ] ${2:bbb}", "$0"],
+        "description": "Callout: todo list"
+    },
+    "callout rf": {
+        "prefix": ",,rf",
+        "body": ["> [!rf]", "> $0", "> "],
+        "description": "Callout: reference"
+    },
+    "callout note": {
+        "prefix": ",,nt",
+        "body": ["> [!NOTE]", ">", "> $0"],
+        "description": "Callout: note"
+    },
+    "callout log": {
+        "prefix": ",,lg",
+        "body": ["> [!lg] ", "> $0"],
+        "description": "Callout: log"
+    },
+    "callout concept": {
+        "prefix": ",,cn",
+        "body": ["> [!cn] 개념정리", "> $0"],
+        "description": "Callout: concept"
+    },
+    "callout custom": {
+        "prefix": ",,co",
+        "body": "> [!$0",
+        "description": "Callout: custom type opener"
+    },
+    "table 2x2": {
+        "prefix": ",,tab",
+        "body": ["| ${1:h1} | ${2:h2} |", "| --- | --- |", "| ${3:c1} | ${4:c2} |", "$0"],
+        "description": "Markdown table 2x2"
+    },
+    "link": {
+        "prefix": ",,link",
+        "body": "[${1:text}](${2:url})$0",
+        "description": "Markdown link"
+    },
+    "header 1": {
+        "prefix": ",,h1",
+        "body": "# $0",
+        "description": "Header level 1"
+    },
+    "header 2": {
+        "prefix": ",,h2",
+        "body": "## $0",
+        "description": "Header level 2"
+    },
+    "header 3": {
+        "prefix": ",,h3",
+        "body": "### $0",
+        "description": "Header level 3"
+    }
+}

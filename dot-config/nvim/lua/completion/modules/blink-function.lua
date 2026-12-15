@@ -43,6 +43,7 @@ local M = {
 
 local cmp_state = {
     is_init = false,
+    docs_auto = false,
     sort = "lsp", -- 'buffer', 'lsp' or 'snippets', 어떤 completion이 로드되었는지 상태를 저장
 }
 
@@ -55,6 +56,13 @@ local function zk_providers_extra()
     return {}
 end
 
+-- snippets 순환 진입 전 빈 메뉴 방지. blink registry와 같은 경로 기준.
+local function has_snippets()
+    local dir = vim.fn.stdpath("config") .. "/snippets/"
+    return vim.fn.filereadable(dir .. vim.bo.filetype .. ".json") == 1
+        or vim.fn.filereadable(dir .. "global.json") == 1
+end
+
 ---Shows completion items from specified provider
 ---@param cmp table The completion engine instance
 ---@param sort string The provider to sort by ("lsp", "buffer", etc.)
@@ -62,6 +70,8 @@ end
 ---@return boolean Always returns true to prevent executing the next command in keymap chain
 local function show_provider(cmp, sort, initial_select)
     initial_select = initial_select or false
+    -- snippets 순환 진입은 첫 항목 선택 + 문서 자동 표시. 글자수 게이트 없음.
+    if sort == "snippets" then initial_select = true end
     if sort == "lsp" then
         local providers = { sort, "path" }
         vim.list_extend(providers, zk_providers_extra())
@@ -76,6 +86,15 @@ local function show_provider(cmp, sort, initial_select)
         })
     end
     cmp_state.sort = sort
+    if sort == "snippets" then
+        cmp_state.docs_auto = true
+        vim.schedule(function()
+            if cmp.is_menu_visible() then cmp.show_documentation() end
+        end)
+    elseif cmp_state.docs_auto then
+        cmp_state.docs_auto = false
+        if cmp.is_documentation_visible() then cmp.hide_documentation() end
+    end
     print(sort)
     return true -- doesn't runs the next command in keymap setting
 end
@@ -112,6 +131,8 @@ M.next_provider = function(cmp)
         cmp_state.is_init = true
         return show_provider(cmp, "lsp")
     elseif cmp_state.sort == "lsp" then
+        return show_provider(cmp, has_snippets() and "snippets" or "buffer")
+    elseif cmp_state.sort == "snippets" then
         return show_provider(cmp, "buffer")
     elseif cmp_state.sort == "buffer" then
         return show_provider(cmp, "lsp")
@@ -123,6 +144,8 @@ M.prev_provider = function(cmp)
         cmp_state.is_init = true
         return show_provider(cmp, "buffer")
     elseif cmp_state.sort == "buffer" then
+        return show_provider(cmp, has_snippets() and "snippets" or "lsp")
+    elseif cmp_state.sort == "snippets" then
         return show_provider(cmp, "lsp")
     elseif cmp_state.sort == "lsp" then
         return show_provider(cmp, "buffer")

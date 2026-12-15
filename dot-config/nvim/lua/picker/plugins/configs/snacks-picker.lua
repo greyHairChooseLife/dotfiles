@@ -745,7 +745,6 @@ local actions = {
 }
 
 local sources = {
-    snippets = require("picker.modules.extra_sources.luasnip"),
     pull_requests = require("picker.modules.extra_sources.pull_requests"),
     lsp_symbols = {
         -- preview = "floating",

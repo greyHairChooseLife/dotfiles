@@ -1,25 +1,6 @@
 local map = vim.keymap.set
 local opt = { noremap = true, silent = true }
 
-map("i", ",t", function() -- 2025-01-20
-    vim.api.nvim_put({ "- [ ]   " }, "c", false, true)
-end, opt)
-
--- 날짜 찍기
-map("i", ",d", function() -- 2025-01-20
-    local date_text = vim.fn.system('date "+%Y-%m-%d"'):gsub("\n$", "")
-    vim.api.nvim_put({ date_text }, "c", false, true)
-end, opt)
-
-map("i", ",D", function() -- 2025-09-09 (화) 10:42
-    local days = { Sun = "일", Mon = "월", Tue = "화", Wed = "수", Thu = "목", Fri = "금", Sat = "토" }
-    local eng_day = vim.fn.system('date "+%a"'):gsub("\n$", "")
-    local kor_day = "(" .. (days[eng_day] or eng_day) .. ")"
-    local date_text = vim.fn.system('date "+%Y-%m-%d"'):gsub("\n$", "")
-    local time_text = vim.fn.system('date "+%H:%M"'):gsub("\n$", "")
-    vim.api.nvim_put({ date_text .. " " .. kor_day .. " " .. time_text }, "c", false, true)
-end, opt)
-
 local function Insert_comment(comment)
     vim.cmd("normal! ^")
     local current_line, indent_level = unpack(vim.api.nvim_win_get_cursor(0))
