@@ -51,18 +51,9 @@ map("n", "gE", ManageBuffer_gE)
 -- <A-Enter><Enter> / <A-Enter><A-Enter>  keep current buffer only (this tab)
 -- <A-Enter>h                            clear hidden buffers (all tabs)
 -- <A-Enter>t                            keep this tab only
--- `utils.tree.open()`는 toggle이다. 정리 후 트리가 살아 있는 경우(트리 버퍼에서
--- 실행한 경우) 다시 호출하면 트리를 닫아 빈 버퍼만 남으므로, 사라진 경우만 연다.
-local function keep_current_buffer_only()
-    local utils = require("utils")
-    local is_tree_visible = utils.tree:is_visible()
-
-    KeepCurrentBufferOnly()
-
-    if is_tree_visible and not utils.tree:is_visible() then utils.tree:open() end
-end
-map({ "n", "v" }, "<A-Enter><Enter>", keep_current_buffer_only, { desc = "keep current buffer only" })
-map({ "n", "v" }, "<A-Enter><A-Enter>", keep_current_buffer_only, { desc = "keep current buffer only" })
+-- 포커스가 트리면 트리만 남고, 코드면 트리 창도 함께 닫는다 (트리를 다시 열지 않음).
+map({ "n", "v" }, "<A-Enter><Enter>", KeepCurrentBufferOnly, { desc = "keep current buffer only" })
+map({ "n", "v" }, "<A-Enter><A-Enter>", KeepCurrentBufferOnly, { desc = "keep current buffer only" })
 map({ "n", "v" }, "<A-Enter>h", Close_all_hidden_buffers, { desc = "clear hidden buffers (all tabs)" })
 map({ "n", "v" }, "<A-Enter>t", TabOnlyAndCloseHiddenBuffers, { desc = "keep this tab only" })
 require("which-key").add({ { "<A-Enter>", group = "󰅌  Cleanup", mode = { "n", "v" } } })
