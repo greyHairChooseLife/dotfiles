@@ -20,6 +20,14 @@ local function set_local(win, name, value)
     vim.api.nvim_set_option_value(name, value, { win = win, scope = "local" })
 end
 
+local function terminal_winbar(win)
+    if vim.w[win].snacks_picker_preview then
+        return ""
+    end
+    local is_float = vim.api.nvim_win_get_config(win).relative ~= ""
+    return is_float and FLOAT_WINBAR or ""
+end
+
 local function buf_basename(buf)
     return vim.fn.fnamemodify(vim.api.nvim_buf_get_name(buf), ":t")
 end
@@ -61,6 +69,11 @@ local function job_alive(buf)
     -- jobpid() throws E900 once the channel is gone
     local ok, pid = pcall(vim.fn.jobpid, id)
     return ok and pid ~= 0
+end
+
+function TerminalJobAlive(buf)
+    buf = (buf == nil or buf == 0) and vim.api.nvim_get_current_buf() or buf
+    return vim.api.nvim_buf_is_valid(buf) and vim.bo[buf].buftype == "terminal" and job_alive(buf)
 end
 
 -- /proc files report size 0, so read a fixed window instead of fstat().size
@@ -179,11 +192,10 @@ local function save_terminal_window_state(win)
     if winbar == FLOAT_WINBAR then
         winbar = ""
     end
-    local is_float = vim.api.nvim_win_get_config(win).relative ~= ""
     vim.w[win].builtin_terminal_saved = {
         winhighlight = winhighlight,
         winbar = winbar,
-        applied_winbar = is_float and FLOAT_WINBAR or "",
+        applied_winbar = terminal_winbar(win),
         signcolumn = inherited_or(vim.wo[win].signcolumn, TERM_SIGNCOLUMN, vim.go.signcolumn),
         number = inherited_or(vim.wo[win].number, TERM_NUMBER, vim.go.number),
         relativenumber = inherited_or(vim.wo[win].relativenumber, TERM_RELATIVENUMBER, vim.go.relativenumber),
@@ -272,8 +284,7 @@ function ApplyTerminalWindow(win)
     set_local(win, "signcolumn", TERM_SIGNCOLUMN)
     set_local(win, "statuscolumn", TERM_STATUSCOLUMN)
     set_local(win, "winhighlight", TERM_WINHIGHLIGHT)
-    local is_float = vim.api.nvim_win_get_config(win).relative ~= ""
-    set_local(win, "winbar", is_float and FLOAT_WINBAR or "")
+    set_local(win, "winbar", terminal_winbar(win))
 end
 
 local function refresh_terminal_window(win)
@@ -306,7 +317,6 @@ vim.api.nvim_create_autocmd("TermOpen", {
         -- cover every terminal buffer, including unnamed ones without ft=terminal
         vim.keymap.set("n", "<Tab>", function() TermNavigate("next") end, { buffer = ev.buf })
         vim.keymap.set("n", "<S-Tab>", function() TermNavigate("prev") end, { buffer = ev.buf })
-        vim.keymap.set("n", "gq", "<Cmd>q<CR>", { buffer = ev.buf })
         -- terminal startup can overwrite window-local options set during TermOpen
         vim.schedule(function()
             if not vim.api.nvim_buf_is_valid(ev.buf) then

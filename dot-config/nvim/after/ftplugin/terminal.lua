@@ -2,7 +2,6 @@ vim.cmd("startinsert")
 
 -- window look, winbar, highlights are applied by builtin_terminal/function.lua
 -- keymap
-vim.keymap.set("n", "gq", "<Cmd>q<CR>", { buffer = true }) -- like qq: close window, keep terminal buffer
 vim.keymap.set("n", "cc", [[i<C-u>]], { buffer = true })
 vim.keymap.set("n", "<C-r>", RenameCurrentTerminal, { buffer = true })
 -- NEW WINDOW & TAB

@@ -9,6 +9,29 @@ M.config = {
     float_default_col = 45,
 }
 
+local function terminal_job_alive(buf)
+    if vim.bo[buf].buftype ~= "terminal" then return false end
+    if type(TerminalJobAlive) == "function" then return TerminalJobAlive(buf) end
+    local id = vim.b[buf].terminal_job_id
+    if not id then return false end
+    local ok, pid = pcall(vim.fn.jobpid, id)
+    return ok and pid ~= 0
+end
+
+local function confirm_close_terminal(buf)
+    if not terminal_job_alive(buf) then return true end
+    local name = vim.fn.bufname(buf)
+    local display = name == "" and ("[" .. buf .. "]") or vim.fn.fnamemodify(name, ":t")
+    local prompt = ("Terminal job is still running: %s\nClose terminal buffer?"):format(display)
+    return vim.fn.confirm(prompt, "&Close\n&Cancel", 2) == 1
+end
+
+local function close_current_window(bufnr, winid)
+    if utils.is_last_window() then return vim.cmd("q") end
+    if vim.bo[bufnr].filetype == "NvimTree" then return vim.cmd("q!") end
+    vim.api.nvim_win_close(winid or 0, false)
+end
+
 function M.nav_buff_after_cleaning(direction)
     utils.close_empty_unnamed_buffers()
     local cmd = direction == "prev" and "bprev" or "bnext"
@@ -272,7 +295,13 @@ function M.gq(bufnr, winid)
 
     if not vim.api.nvim_buf_is_valid(bufnr) then return vim.notify(bufnr .. " is not valid bufnr.", vim.log.levels.ERROR) end
 
-    if vim.api.nvim_get_option_value("modified", { buf = bufnr }) then
+    -- 다른 창/탭에 같은 버퍼가 있으면 qq처럼 현재 창만 닫는다.
+    if utils.is_buffer_active_somewhere(bufnr) then return close_current_window(bufnr, winid) end
+
+    local is_terminal = vim.bo[bufnr].buftype == "terminal"
+    if is_terminal then
+        if not confirm_close_terminal(bufnr) then return end
+    elseif vim.api.nvim_get_option_value("modified", { buf = bufnr }) then
         return vim.notify("Unsaved changes: use gQ to discard, ge/gE to save", vim.log.levels.WARN, { render = "minimal" })
     end
 
@@ -281,11 +310,10 @@ function M.gq(bufnr, winid)
 
     local is_buflisted = vim.bo[bufnr].buflisted
     local bufname_empty = vim.fn.bufname(bufnr) == ""
-    local buffer_active_in_other_window = utils.is_buffer_active_somewhere(bufnr)
     local excluded_filetype = vim.tbl_contains(excluded_filetypes, vim.bo[bufnr].filetype)
     local excluded_buftype = vim.tbl_contains(excluded_buftypes, vim.bo[bufnr].buftype)
 
-    if is_buflisted and not bufname_empty and not buffer_active_in_other_window and not excluded_filetype and not excluded_buftype then
+    if is_buflisted and not bufname_empty and not excluded_filetype and not excluded_buftype then
         if #vim.fn.getbufinfo({ buflisted = 1 }) == 1 then
             if utils.tree:is_visible() then
                 M.gQ()
@@ -294,16 +322,15 @@ function M.gq(bufnr, winid)
             end
             return
         end
-        -- close_if_last_with_nvimtree()
-        vim.cmd.bdelete(bufnr)
+        if is_terminal then
+            vim.api.nvim_buf_delete(bufnr, { force = true })
+        else
+            vim.cmd.bdelete(bufnr)
+        end
         return
     end
 
-    if utils.is_last_window() then return vim.cmd("q!") end
-
-    if vim.bo[bufnr].filetype == "NvimTree" then return vim.cmd("q!") end
-
-    vim.api.nvim_win_close(winid or 0, false)
+    close_current_window(bufnr, winid)
 end
 
 --- Warn and return true if any buffer targeted by a write has no file name.
@@ -341,6 +368,9 @@ end
 function M.gQ()
     local buf = vim.fn.bufnr("%")
     if not vim.api.nvim_buf_is_valid(buf) then return vim.notify(buf .. " is not valid bufnr.", vim.log.levels.ERROR) end
+
+    -- 다른 창/탭에 같은 버퍼가 있으면 현재 창만 닫는다.
+    if utils.is_buffer_active_somewhere(buf) then return close_current_window(buf) end
 
     local name = vim.fn.bufname(buf)
     local display = name == "" and "[No Name]" or vim.fn.fnamemodify(name, ":t")
