@@ -196,7 +196,7 @@ wk_map({
 wk_map({
     ["<Space>r"] = {
         group = "  Run Buffer",
-        order = { "r", "u" },
+        order = { "r", "u", "t" },
         ["r"] = {
             function()
                 local mode = vim.api.nvim_get_mode().mode
@@ -214,28 +214,17 @@ wk_map({
             desc = "underline",
             mode = { "n", "v" },
         },
-    },
-})
-
--- MEMO:: Run Command
-wk_map({
-    ["<leader>r"] = {
-        group = "  Run Command",
-        order = { "x", "c", "a" },
-        ["x"] = {
-            function() CompileAndRun() end,
-            desc = "Complile and Execute",
-            mode = "n",
-        },
-        ["c"] = {
-            function() TypeCompilecommand() end,
-            desc = "Compile",
-            mode = "n",
-        },
-        ["a"] = {
-            function() RunCommandsWithTermBuffer() end,
-            desc = "From ~/.commands",
-            mode = "n",
+        ["t"] = {
+            function()
+                local mode = vim.api.nvim_get_mode().mode
+                if mode == "n" then
+                    RunBufferToTerminalRight()
+                else
+                    RunBufferToTerminalRight({ selected = true })
+                end
+            end,
+            desc = "run in right terminal",
+            mode = { "n", "v" },
         },
     },
 })

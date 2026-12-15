@@ -143,8 +143,8 @@ local function proc_args_of(buf)
 end
 
 -- Only a bare shell (`:term`) counts as a named terminal. Commands such as
--- `bash -c ...` (fzf pickers, RunCommandsWithTermBuffer, compile jobs) stay
--- unnamed so they do not enter the `Term: ` buffer set.
+-- `bash -c ...` (fzf pickers) stay unnamed so they do not enter the
+-- `Term: ` buffer set.
 local function is_plain_shell_args(args)
     if not args or #args ~= 1 then
         return false
@@ -653,94 +653,3 @@ function ToggleFloatTerm()
     end
 end
 
-local function get_c_compile_info()
-    local buf = vim.api.nvim_get_current_buf()
-    if vim.bo[buf].modified then
-        vim.notify("Please save the file before compiling.", vim.log.levels.WARN)
-        return nil
-    end
-    local abspath = vim.fn.expand("%:p")
-    local filename = vim.fn.expand("%:t")
-    local ext = filename:match("^.+(%..+)$")
-    local compiler
-    if ext == ".c" then
-        compiler = "gcc"
-    elseif ext == ".cpp" or ext == ".cc" or ext == ".cxx" then
-        compiler = "g++"
-    else
-        vim.notify("Only .c/.cpp files are supported", vim.log.levels.ERROR)
-        return nil
-    end
-    -- Replace the source extension with .out in the absolute path
-    local outpath = abspath:gsub("%" .. ext .. "$", ".out")
-    local compile_cmd = string.format("%s %s -g -O0 -o %s", compiler, abspath, outpath)
-    return {
-        filepath = abspath,
-        filename = filename,
-        compile_cmd = compile_cmd,
-        exe_path = outpath,
-    }
-end
-
-local function open_compile_float(width_ratio, height_ratio)
-    local cols, lines = vim.o.columns, vim.o.lines
-    local width = math.max(1, math.floor(cols * width_ratio))
-    local height = math.max(1, math.floor(lines * height_ratio))
-    local buf = vim.api.nvim_create_buf(false, true)
-    vim.b[buf].term_no_auto_name = true
-    local win = vim.api.nvim_open_win(buf, true, {
-        relative = "editor",
-        width = width,
-        height = height,
-        col = math.floor((cols - width) / 2),
-        row = math.floor((lines - height) / 2),
-        style = "minimal",
-        border = "rounded",
-    })
-    return buf, win
-end
-
-function CompileAndRun()
-    local info = get_c_compile_info()
-    if not info then return end
-    local buf, win = open_compile_float(0.4, 0.8)
-    local job = vim.fn.jobstart({ vim.o.shell, "-c", info.compile_cmd .. " && " .. info.exe_path }, { term = true })
-    if job <= 0 then
-        vim.notify("Failed to start compile job", vim.log.levels.ERROR)
-        vim.api.nvim_win_close(win, true)
-        vim.api.nvim_buf_delete(buf, { force = true })
-        return
-    end
-    vim.bo[buf].filetype = "terminal"
-    ApplyTerminalWindow(win)
-    vim.cmd.startinsert()
-end
-
-function TypeCompilecommand()
-    local info = get_c_compile_info()
-    if not info then return end
-    local buf, win = open_compile_float(0.3, 0.2)
-    local job = vim.fn.jobstart({ vim.o.shell }, {
-        term = true,
-        on_exit = function()
-            vim.schedule(function()
-                if vim.api.nvim_win_is_valid(win) then
-                    pcall(vim.api.nvim_win_close, win, true)
-                end
-                if vim.api.nvim_buf_is_valid(buf) then
-                    pcall(vim.api.nvim_buf_delete, buf, { force = true })
-                end
-            end)
-        end,
-    })
-    if job <= 0 then
-        vim.notify("Failed to start compile job", vim.log.levels.ERROR)
-        vim.api.nvim_win_close(win, true)
-        vim.api.nvim_buf_delete(buf, { force = true })
-        return
-    end
-    vim.bo[buf].filetype = "terminal"
-    ApplyTerminalWindow(win)
-    vim.api.nvim_chan_send(job, info.compile_cmd .. "\r")
-    vim.cmd.startinsert()
-end
