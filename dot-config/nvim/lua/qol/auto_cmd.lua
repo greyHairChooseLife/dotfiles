@@ -24,10 +24,16 @@ vim.api.nvim_create_autocmd("WinEnter", {
             -- buffer-local gq 키맵을 설정하면 Focus 종료 후에도 남아서 gq가 오동작함
             local is_focus = pcall(require, "focus") and require("focus.views.focus").is_open() and require("focus.views.focus").win == win
             -- 플로팅 윈도우에만 적용할 키맵 설정 (focus.nvim 윈도우 제외)
-            if not is_focus then vim.keymap.set({ "n", "v" }, "gq", "<cmd>quit<CR>", { buffer = true, silent = true }) end
+            -- terminal buffer는 자체 gq(qq처럼 창 닫기) 매핑을 유지한다
+            if not is_focus and vim.bo.buftype ~= "terminal" then
+                vim.keymap.set({ "n", "v" }, "gq", "<cmd>quit<CR>", { buffer = true, silent = true })
+            end
         else
             -- 플로팅 윈도우가 아닌 윈도우에 진입할 때, buffer-local gq 키맵이 남아있으면 제거
-            pcall(vim.keymap.del, { "n", "v" }, "gq", { buffer = true })
+            -- terminal buffer는 gq를 qq처럼 창 닫기로 유지한다
+            if vim.bo.buftype ~= "terminal" then
+                pcall(vim.keymap.del, { "n", "v" }, "gq", { buffer = true })
+            end
         end
     end,
 })

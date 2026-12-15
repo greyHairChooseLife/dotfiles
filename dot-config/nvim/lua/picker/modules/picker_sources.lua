@@ -384,6 +384,54 @@ M.files = function() snp.files() end
 M.files_visual = function()
     snp.files({ on_show = function() vim.api.nvim_put({ g_utils.get_visual_text() .. " " }, "c", true, true) end })
 end
+local function confirm_delete_terminals(items)
+    local names = {}
+    for _, item in ipairs(items) do
+        local buf = item.buf
+        if buf and vim.api.nvim_buf_is_valid(buf) and vim.bo[buf].buftype == "terminal" then
+            local name = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(buf), ":t")
+            names[#names + 1] = name ~= "" and name or ("[" .. buf .. "]")
+        end
+    end
+    if #names == 0 then return true end
+    local prompt = #names == 1 and ("Delete terminal buffer %s?"):format(names[1])
+        or ("Delete %d terminal buffers?"):format(#names)
+    return vim.fn.confirm(prompt, "&Delete\n&Cancel", 2) == 1
+end
+
+local function picker_bufdelete(picker)
+    local items = picker:selected({ fallback = true })
+    if not confirm_delete_terminals(items) then return end
+
+    picker.preview:reset()
+    local non_buf_delete_requested = false
+    local to_be_closed_win = {}
+    for _, item in ipairs(items) do
+        local buf = item.buf
+        if buf and vim.api.nvim_buf_is_valid(buf) then
+            local win = item.info and item.info.windows and item.info.windows[1]
+            if vim.bo[buf].buftype == "terminal" then
+                Snacks.bufdelete.delete({ buf = buf, force = true })
+            else
+                Snacks.bufdelete.delete(buf)
+            end
+            local deleted = not vim.api.nvim_buf_is_valid(buf) or not vim.bo[buf].buflisted
+            if deleted and win and not vim.w[win].snacks_picker_preview then
+                to_be_closed_win[#to_be_closed_win + 1] = win
+            end
+        else
+            non_buf_delete_requested = true
+        end
+    end
+    if non_buf_delete_requested then Snacks.notify.warn("Only open buffers can be deleted", { title = "Snacks Picker" }) end
+    for _, win_id in ipairs(to_be_closed_win) do
+        if vim.api.nvim_win_is_valid(win_id) then pcall(vim.api.nvim_win_close, win_id, false) end
+    end
+    picker:find()
+    picker.list:set_selected()
+    picker.list:set_target()
+end
+
 M.buffers = function()
     g_utils.close_empty_unnamed_buffers()
     -- 창/커서를 지역 핸들로 담아 둔다. 전역 슬롯을 쓰면 이 picker를 거치는 동안
@@ -408,28 +456,7 @@ M.buffers = function()
                 picker:close()
                 g_utils.restore_cursor_position(cursor)
             end,
-            my_bufdelete = function(picker)
-                picker.preview:reset()
-                local non_buf_delete_requested = false
-                local to_be_closed_win = {}
-                for _, item in ipairs(picker:selected({ fallback = true })) do
-                    if item.buf then
-                        table.insert(to_be_closed_win, item.info.windows[1])
-                        Snacks.bufdelete.delete(item.buf)
-                    else
-                        non_buf_delete_requested = true
-                    end
-                end
-                if non_buf_delete_requested then Snacks.notify.warn("Only open buffers can be deleted", { title = "Snacks Picker" }) end
-                for _, win_id in ipairs(to_be_closed_win) do
-                    if vim.api.nvim_win_is_valid(win_id) then
-                        vim.api.nvim_win_close(win_id, false)
-                    end
-                end
-                picker:find()
-                picker.list:set_selected()
-                picker.list:set_target()
-            end,
+            my_bufdelete = picker_bufdelete,
         },
         win = {
             input = {
@@ -437,6 +464,12 @@ M.buffers = function()
                     ["gq"] = { "close_and_stay", mode = { "n", "i" } },
                     ["<c-d>"] = { "my_bufdelete", mode = { "n", "i" }, desc = "버퍼 삭제" },
                     ["<c-x>"] = { "split_multi", mode = { "n", "i" }, desc = "수평 분할" },
+                },
+            },
+            list = {
+                keys = {
+                    ["<c-d>"] = { "my_bufdelete", desc = "버퍼 삭제" },
+                    ["dd"] = { "my_bufdelete", desc = "버퍼 삭제" },
                 },
             },
             preview = {
@@ -462,11 +495,32 @@ M.buffers_term_only = function()
             filter = function(item)
                 if item.file then
                     local filename = item.file:match("([^/]+)$")
-                    if filename and filename:match("^Term:") then
-                        return true -- Filter out this item
-                    end
+                    if filename and filename:match("^Term:") then return true end
                 end
             end,
+        },
+        actions = {
+            my_bufdelete = picker_bufdelete,
+        },
+        win = {
+            input = {
+                keys = {
+                    ["<c-d>"] = { "my_bufdelete", mode = { "n", "i" }, desc = "버퍼 삭제" },
+                    ["<c-x>"] = { "split_multi", mode = { "n", "i" }, desc = "수평 분할" },
+                },
+            },
+            list = {
+                keys = {
+                    ["<c-d>"] = { "my_bufdelete", desc = "버퍼 삭제" },
+                    ["dd"] = { "my_bufdelete", desc = "버퍼 삭제" },
+                },
+            },
+            preview = {
+                footer_keys = { "<c-d>" },
+                keys = {
+                    ["<c-d>"] = { "my_bufdelete", desc = "버퍼 삭제" },
+                },
+            },
         },
     }
     snp.buffers(config)

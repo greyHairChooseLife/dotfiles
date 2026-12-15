@@ -2,7 +2,7 @@ vim.cmd("startinsert")
 
 -- window look, winbar, highlights are applied by builtin_terminal/function.lua
 -- keymap
-vim.keymap.set("n", "gq", "<Cmd>q<CR>", { buffer = true }) -- 버퍼는 종료하지 않는다. (e)xit으로 종료할 수 있다.
+vim.keymap.set("n", "gq", "<Cmd>q<CR>", { buffer = true }) -- like qq: close window, keep terminal buffer
 vim.keymap.set("n", "cc", [[i<C-u>]], { buffer = true })
 vim.keymap.set("n", "<C-r>", RenameCurrentTerminal, { buffer = true })
 -- NEW WINDOW & TAB

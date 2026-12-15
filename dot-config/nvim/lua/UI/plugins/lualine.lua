@@ -11,7 +11,8 @@ return {
         local colors = lualine_components.colors
         local my_theme = lualine_components.theme
 
-        require("lualine").setup({
+        local lualine = require("lualine")
+        lualine.setup({
             options = {
                 icons_enabled = true,
                 theme = my_theme,
@@ -358,5 +359,19 @@ return {
                 lualine_components.my_sidekick,
             },
         })
+
+        -- Picker preview windows are floating panels; lualine's statusline
+        -- would add an extra row inside the preview. Skip them entirely.
+        if not lualine._picker_preview_statusline_guard then
+            local original_statusline = lualine.statusline
+            lualine.statusline = function(focused)
+                local win = vim.api.nvim_get_current_win()
+                if win and vim.w[win].snacks_picker_preview then
+                    return nil
+                end
+                return original_statusline(focused)
+            end
+            lualine._picker_preview_statusline_guard = true
+        end
     end,
 }

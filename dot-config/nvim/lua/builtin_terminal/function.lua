@@ -1,15 +1,15 @@
 local utils = require("utils")
 
 local NAME_PREFIX = "Term: "
--- floating terminal winbar: 3-cell gutter padding (matches the number column),
+-- floating terminal winbar: 4-cell gutter padding (3 number digits + 1 gap),
 -- then the terminal name without the `Term: ` prefix. Non-floating terminals
 -- use the lualine statusline extension instead.
-local FLOAT_WINBAR = "%#TermWinBar#   %#TermWinBarName#  %{v:lua.TerminalDisplayName()}  %#TermWinBar# "
+local FLOAT_WINBAR = "%#TermWinBar#    %#TermWinBarName#  %{v:lua.TerminalDisplayName()}  %#TermWinBar# "
 local TERM_WINHIGHLIGHT = "Normal:TerminalNormal,NormalNC:TerminalNormal,NormalFloat:TerminalNormal,FoldColumn:TerminalSignColumn,SignColumn:TerminalSignColumn,EndOfBuffer:TerminalEOB,LineNr:TerminalLineNr,CursorLineNr:TerminalLineNr,FloatBorder:TerminalFloatBorder"
 local TERM_SIGNCOLUMN = "no"
 local TERM_NUMBER = true
 local TERM_RELATIVENUMBER = false
-local TERM_NUMBERWIDTH = 3
+local TERM_NUMBERWIDTH = 4
 local TERM_STATUSCOLUMN = "%#TerminalLineNr#%{v:lua.TerminalLineNumber()}"
 
 local augroup = vim.api.nvim_create_augroup("BuiltinTerminal", { clear = true })
@@ -149,13 +149,13 @@ function TerminalDisplayName()
     return (buf_basename(buf):gsub("^%d+:", ""))
 end
 
--- Fixed 3-cell number column; wrap the shown number past 999 to keep width 3
+-- Fixed 4-cell number column: 3 right-aligned digits + 1 gap, wrap past 999
 function TerminalLineNumber()
     local n = vim.v.lnum
     if n > 999 then
         n = n % 1000
     end
-    return string.format("%3d", n)
+    return string.format("%3d ", n)
 end
 
 local function inherited_or(value, terminal_value, global_value)
@@ -306,6 +306,7 @@ vim.api.nvim_create_autocmd("TermOpen", {
         -- cover every terminal buffer, including unnamed ones without ft=terminal
         vim.keymap.set("n", "<Tab>", function() TermNavigate("next") end, { buffer = ev.buf })
         vim.keymap.set("n", "<S-Tab>", function() TermNavigate("prev") end, { buffer = ev.buf })
+        vim.keymap.set("n", "gq", "<Cmd>q<CR>", { buffer = ev.buf })
         -- terminal startup can overwrite window-local options set during TermOpen
         vim.schedule(function()
             if not vim.api.nvim_buf_is_valid(ev.buf) then
