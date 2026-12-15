@@ -34,6 +34,10 @@ return {
   init_options = {
     settings = {
       showSyntaxErrors = false,
+      -- lint 켜짐. pyrefly 중복 kind는 lua/LSP/ui.lua에서 필터.
+      lint = { enable = true },
+      organizeImports = true,
+      fixAll = false,
     },
   },
 }

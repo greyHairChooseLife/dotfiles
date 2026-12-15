@@ -20,6 +20,15 @@ return {
     'Pipfile',
     '.git',
   },
+  -- 설정 파일 없는 파일도 default 프리셋으로 검사: 미사용 힌트까지 에디터에 표시
+  -- 프로젝트에 pyrefly.toml 있으면 그 설정이 항상 우선함
+  settings = {
+    python = {
+      pyrefly = {
+        typeCheckingMode = 'default',
+      },
+    },
+  },
   on_exit = function(code, _, _)
     vim.schedule(function()
       vim.notify('Closing Pyrefly LSP exited with code: ' .. code, vim.log.levels.INFO)

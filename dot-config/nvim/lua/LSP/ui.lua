@@ -30,3 +30,23 @@ vim.diagnostic.config({
 })
 
 -- vim.lsp.handlers["textDocument/signatureHelp"] = vim.lsp.with(vim.lsp.handlers.signature_help, { border = "none" }) -- blink.cmp에서 정의
+
+-- 중복 진단 단일 소유자 정책: Ruff가 lint 소유, pyrefly 겹치는 kind는 여기서 숨김.
+-- 새 중복 발견 시 PYREFLY_SUPPRESSED에 kind 한 줄 추가. ruff 대응 코드도 함께 적을 것.
+-- 프로젝트 pyrefly.toml에서 error로 올려도 에디터에선 숨김. CLI(pyrefly check)는 영향 없음.
+local PYREFLY_SUPPRESSED = {
+    ["unused-variable"] = true, -- ruff F841
+    ["unknown-name"] = true, -- ruff F821
+}
+
+local publish_diagnostics = vim.lsp.handlers["textDocument/publishDiagnostics"]
+vim.lsp.handlers["textDocument/publishDiagnostics"] = function(err, result, ctx, config)
+    local client = vim.lsp.get_client_by_id(ctx.client_id)
+    if client and client.name == "pyrefly" and result and result.diagnostics then
+        result.diagnostics = vim.tbl_filter(function(d)
+            local code = type(d.code) == "table" and d.code.value or d.code
+            return PYREFLY_SUPPRESSED[code] ~= true
+        end, result.diagnostics)
+    end
+    return publish_diagnostics(err, result, ctx, config)
+end
