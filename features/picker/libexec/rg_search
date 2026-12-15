@@ -1,15 +1,79 @@
 #!/bin/bash
-# Runs rg with state from /tmp/rg-fzf-* state files
-# Usage: rg_search.sh [query]
+# Runs rg with state from $RG_PICKER_STATE
+# Usage: rg_search [query]
 
-QUERY="${1:-}"
-HIDDEN=$(cat /tmp/rg-fzf-hidden-state 2>/dev/null || echo 0)
-GLOB=$(cat /tmp/rg-fzf-glob-state 2>/dev/null || echo "")
+STATE="${RG_PICKER_STATE:?RG_PICKER_STATE is not set}"
+QUERY_ARG="${1-}"
+HAS_QUERY_ARG=0
+[[ $# -gt 0 ]] && HAS_QUERY_ARG=1
 
-args=("--line-number" "--no-heading" "--color=always")
-[[ "$HIDDEN" -eq 1 ]] && args+=("--hidden" "-u")
-[[ -n "$GLOB" ]] && args+=("--glob" "$GLOB")
-CWD=$(cat /tmp/rg-fzf-cwd 2>/dev/null || echo ".")
-args+=("$QUERY")
+MODE=$(cat "$STATE/mode" 2>/dev/null || echo search)
+HIDDEN=$(cat "$STATE/hidden" 2>/dev/null || echo 0)
+CWD=$(cat "$STATE/cwd" 2>/dev/null || echo ".")
+PATH_REGEX=$(cat "$STATE/path_regex" 2>/dev/null || echo "")
 
-cd "$CWD" && rg "${args[@]}" || true
+if [[ "$MODE" == path ]]; then
+    if [[ "$HAS_QUERY_ARG" -eq 1 ]]; then
+        printf '%s' "$QUERY_ARG" > "$STATE/path_draft"
+        DRAFT_REGEX="$QUERY_ARG"
+    else
+        DRAFT_REGEX=$(cat "$STATE/path_draft" 2>/dev/null || echo "")
+    fi
+    PATTERN=$(cat "$STATE/query" 2>/dev/null || echo "")
+    FILTER_REGEX="$DRAFT_REGEX"
+else
+    if [[ "$HAS_QUERY_ARG" -eq 1 ]]; then
+        printf '%s' "$QUERY_ARG" > "$STATE/query"
+        PATTERN="$QUERY_ARG"
+    else
+        PATTERN=$(cat "$STATE/query" 2>/dev/null || echo "")
+    fi
+    FILTER_REGEX="$PATH_REGEX"
+fi
+
+hidden_args=()
+[[ "$HIDDEN" -eq 1 ]] && hidden_args+=(--hidden)
+
+list_files() {
+    local regex="$1"
+    (
+        cd "$CWD" || exit 0
+        rg --files "${hidden_args[@]}" | {
+            if [[ -n "$regex" ]]; then
+                rg -N --color=never -e "$regex" || true
+            else
+                cat
+            fi
+        }
+    )
+}
+
+list_files_for_display() {
+    local regex="$1"
+    list_files "$regex" | while IFS= read -r file; do
+        printf '%s:1:\n' "$file"
+    done
+}
+
+if [[ -z "$PATTERN" ]]; then
+    if [[ -n "$FILTER_REGEX" ]]; then
+        list_files_for_display "$FILTER_REGEX"
+    fi
+    exit 0
+fi
+
+if [[ -z "$FILTER_REGEX" ]]; then
+    args=(--line-number --no-heading --color=always)
+    args+=("${hidden_args[@]}")
+    args+=(-e "$PATTERN")
+    cd "$CWD" && rg "${args[@]}" || true
+    exit 0
+fi
+
+(
+    cd "$CWD" || exit 0
+    rg --files "${hidden_args[@]}" \
+        | rg -N --color=never -e "$FILTER_REGEX" \
+        | xargs -d '\n' -r rg --line-number --no-heading --color=always --with-filename -e "$PATTERN" --
+) || true
+exit 0

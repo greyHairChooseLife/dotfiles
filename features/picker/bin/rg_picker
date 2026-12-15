@@ -9,23 +9,28 @@ TARGET_PANE="${1:-$TMUX_PANE}"
 PANE_CMD=$(tmux display-message -p -t "$TARGET_PANE" '#{pane_current_command}')
 [[ "$PANE_CMD" == "pi" ]] && AGENT_REFS=1 || AGENT_REFS=0
 
-echo "0" > /tmp/rg-fzf-hidden-state
-echo "0" > /tmp/rg-fzf-glob-mode-state
-echo "" > /tmp/rg-fzf-glob-state
+state_dir=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/rg-picker.XXXXXX")
+export RG_PICKER_STATE="$state_dir"
+
+printf '0' > "$state_dir/hidden"
+printf 'search' > "$state_dir/mode"
+printf '' > "$state_dir/query"
+printf '' > "$state_dir/path_regex"
+printf '' > "$state_dir/path_draft"
 pane_cwd=$(tmux display-message -p -t "$TARGET_PANE" '#{pane_current_path}')
 curr_dir=${pane_cwd/$HOME/\~}
-echo "$pane_cwd" > /tmp/rg-fzf-cwd
-echo "$pane_cwd" > /tmp/rg-fzf-init-cwd
+printf '%s' "$pane_cwd" > "$state_dir/cwd"
+printf '%s' "$pane_cwd" > "$state_dir/init-cwd"
 
 cleanup() {
-    rm -f /tmp/rg-fzf-hidden-state /tmp/rg-fzf-glob-mode-state /tmp/rg-fzf-glob-state /tmp/rg-fzf-cwd /tmp/rg-fzf-init-cwd
+    rm -rf "$state_dir"
 }
 trap cleanup EXIT
 
 selected=$(fzf --ansi --multi \
         --disabled \
         --prompt "Search [${curr_dir}]> " \
-        --header '<Alt+.>/<Alt+,>: parent/reset, <Ctrl+f>: peek, <Alt+h>: hidden, <Alt+g>: glob' \
+        --header '<Alt+.>/<Alt+,>: parent/reset, <Ctrl+f>: peek, <Alt+h>: hidden, <Alt+g>: path regex (Enter apply, Esc cancel)' \
         --delimiter ':' \
         --preview "bash $libexec/rg_preview {1} {2}" \
         --preview-window 'right:60%:+{2}-5' \
@@ -34,17 +39,10 @@ selected=$(fzf --ansi --multi \
         --bind "alt-h:transform:bash $libexec/rg_reload toggle-hidden" \
         --bind "alt-.:transform:bash $libexec/rg_reload up" \
         --bind "alt-,:transform:bash $libexec/rg_reload reset" \
-        --bind "alt-g:change-prompt(glob> )+clear-query+execute-silent(echo 1 > /tmp/rg-fzf-glob-mode-state)" \
-        --bind "enter:transform:
-                GLOB_MODE=\$(cat /tmp/rg-fzf-glob-mode-state);
-                if [[ \$GLOB_MODE -eq 1 ]]; then
-                    echo 0 > /tmp/rg-fzf-glob-mode-state;
-                    echo \"\$FZF_QUERY\" > /tmp/rg-fzf-glob-state;
-                    bash $libexec/rg_reload;
-                else
-                    echo accept;
-                fi" \
-        --bind "ctrl-f:execute(CWD=\$(cat /tmp/rg-fzf-cwd); awk -F: -v cwd=\"\$CWD\" 'NR==1{printf \"nvim -O +%s %s/%s\", \$2, cwd, \$1} NR>1{printf \" %s/%s\", cwd, \$1}' {+f} > /tmp/rg-nvim-cmd.sh && bash /tmp/rg-nvim-cmd.sh)")
+        --bind "alt-g:transform:bash $libexec/rg_reload path" \
+        --bind "enter:transform:bash $libexec/rg_reload enter" \
+        --bind "esc:transform:bash $libexec/rg_reload escape" \
+        --bind "ctrl-f:execute(CWD=\$(cat \"\$RG_PICKER_STATE/cwd\"); awk -F: -v cwd=\"\$CWD\" 'NR==1{printf \"nvim -O +%s %s/%s\", \$2, cwd, \$1} NR>1{printf \" %s/%s\", cwd, \$1}' {+f} > \"\$RG_PICKER_STATE/nvim-cmd.sh\" && bash \"\$RG_PICKER_STATE/nvim-cmd.sh\")")
         # TODO: open each file at its exact line number in nvim vertical split.
         # nvim -O does not support per-file +line args (e.g. nvim -O +62 a.lua +8 b.lua is invalid).
         # Attempted: building "nvim -O +line1 file1 +line2 file2" — nvim ignores all but the last +cmd.
@@ -53,7 +51,7 @@ selected=$(fzf --ansi --multi \
 
 [[ -z "$selected" ]] && exit 0
 
-final_cwd=$(cat /tmp/rg-fzf-cwd 2>/dev/null || echo "$pane_cwd")
+final_cwd=$(cat "$state_dir/cwd" 2>/dev/null || echo "$pane_cwd")
 entries=$(echo "$selected" | awk -F: '{print $1":"$2}')
 if [[ -n "$entries" && "$final_cwd" != "$pane_cwd" ]]; then
     entries=$(printf '%s\n' "$entries" | while IFS=: read -r file line; do

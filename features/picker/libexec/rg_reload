@@ -1,49 +1,108 @@
 #!/bin/bash
-# Helper for rg_picker.sh — prints fzf reload+change-prompt action string
-# Usage: rg_reload <toggle-hidden|up|reset>
+# Helper for rg_picker: updates state and prints fzf actions.
+# Usage: rg_reload <toggle-hidden|up|reset|path|enter|escape>
+set -u
 
+STATE="${RG_PICKER_STATE:?RG_PICKER_STATE is not set}"
 ACTION="${1:-}"
 
-HIDDEN=$(cat /tmp/rg-fzf-hidden-state)
-GLOB=$(cat /tmp/rg-fzf-glob-state)
-CWD=$(cat /tmp/rg-fzf-cwd)
-INIT_CWD=$(cat /tmp/rg-fzf-init-cwd 2>/dev/null || echo "$CWD")
+MODE=$(cat "$STATE/mode" 2>/dev/null || echo search)
+HIDDEN=$(cat "$STATE/hidden" 2>/dev/null || echo 0)
+PATH_REGEX=$(cat "$STATE/path_regex" 2>/dev/null || echo "")
+CWD=$(cat "$STATE/cwd" 2>/dev/null || echo "$PWD")
+INIT_CWD=$(cat "$STATE/init-cwd" 2>/dev/null || echo "$CWD")
+libexec="${DOTFILES_LIBEXEC:-$HOME/.local/libexec}/picker"
+
+sync_query() {
+    [[ -n "${FZF_QUERY+x}" ]] || return 0
+    if [[ "$MODE" == path ]]; then
+        printf '%s' "$FZF_QUERY" > "$STATE/path_draft"
+    else
+        printf '%s' "$FZF_QUERY" > "$STATE/query"
+    fi
+}
+
+write_prompt() {
+    local display_cwd="${CWD/#$HOME/\~}"
+    local prompt=""
+    if [[ "$MODE" == path ]]; then
+        prompt="path> "
+    else
+        [[ "$HIDDEN" -eq 1 ]] && prompt="(+hidden) "
+        [[ -n "$PATH_REGEX" ]] && prompt="(path:$PATH_REGEX) ${prompt}"
+        prompt="${prompt}Search [${display_cwd}]> "
+    fi
+    printf '%s' "$prompt" > "$STATE/prompt"
+}
+
+emit_reload() {
+    write_prompt
+    local actions="transform-prompt(cat \"\$RG_PICKER_STATE/prompt\")"
+    case "${1:-}" in
+        query) actions+="+transform-query(cat \"\$RG_PICKER_STATE/query\")" ;;
+        draft) actions+="+transform-query(cat \"\$RG_PICKER_STATE/path_draft\")" ;;
+    esac
+    actions+="+reload(bash \"$libexec/rg_search\")"
+    printf '%s\n' "$actions"
+}
 
 case "$ACTION" in
     toggle-hidden)
-        if [[ "$HIDDEN" -eq 0 ]]; then
-            HIDDEN=1
-            echo 1 > /tmp/rg-fzf-hidden-state
-        else
-            HIDDEN=0
-            echo 0 > /tmp/rg-fzf-hidden-state
-        fi
+        sync_query
+        if [[ "$HIDDEN" -eq 1 ]]; then HIDDEN=0; else HIDDEN=1; fi
+        printf '%s' "$HIDDEN" > "$STATE/hidden"
+        emit_reload
         ;;
     up)
+        sync_query
         CWD=$(dirname -- "$CWD")
-        echo "$CWD" > /tmp/rg-fzf-cwd
+        printf '%s' "$CWD" > "$STATE/cwd"
+        emit_reload
         ;;
     reset)
+        sync_query
         CWD="$INIT_CWD"
-        echo "$CWD" > /tmp/rg-fzf-cwd
+        printf '%s' "$CWD" > "$STATE/cwd"
+        emit_reload
         ;;
-    "")
+    path)
+        sync_query
+        if [[ "$MODE" == path ]]; then
+            MODE=search
+            printf 'search' > "$STATE/mode"
+            printf '%s' "$PATH_REGEX" > "$STATE/path_draft"
+            emit_reload query
+        else
+            MODE=path
+            printf 'path' > "$STATE/mode"
+            printf '%s' "$PATH_REGEX" > "$STATE/path_draft"
+            emit_reload draft
+        fi
+        ;;
+    enter)
+        if [[ "$MODE" == path ]]; then
+            sync_query
+            NEW_REGEX=$(cat "$STATE/path_draft" 2>/dev/null || echo "")
+            printf '%s' "$NEW_REGEX" > "$STATE/path_regex"
+            PATH_REGEX="$NEW_REGEX"
+            MODE=search
+            printf 'search' > "$STATE/mode"
+            emit_reload query
+        else
+            echo accept
+        fi
+        ;;
+    escape)
+        if [[ "$MODE" == path ]]; then
+            MODE=search
+            printf 'search' > "$STATE/mode"
+            printf '%s' "$PATH_REGEX" > "$STATE/path_draft"
+            emit_reload query
+        else
+            echo abort
+        fi
         ;;
     *)
         exit 1
         ;;
 esac
-
-libexec="${DOTFILES_LIBEXEC:-$HOME/.local/libexec}/picker"
-display_cwd="${CWD/#$HOME/\~}"
-
-PROMPT=""
-[[ "$HIDDEN" -eq 1 ]] && PROMPT="(+hidden) "
-[[ -n "$GLOB" ]] && PROMPT="${PROMPT}(glob:$GLOB) "
-PROMPT="${PROMPT}Search [${display_cwd}]> "
-
-if [[ "$ACTION" == "up" || "$ACTION" == "reset" ]]; then
-    echo "reload($libexec/rg_search {q})+change-prompt($PROMPT)"
-else
-    echo "reload($libexec/rg_search)+change-prompt($PROMPT)+clear-query"
-fi
