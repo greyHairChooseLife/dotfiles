@@ -27,7 +27,7 @@ map("n", "<C-A-i>", function() JumplistCrossBuffer("next") end, opt)
 
 -- Quit
 map({ "n", "i" }, "<leader>Q", "<cmd>qa!<CR>")
-map("n", "qq", "<cmd>q<CR>") -- 버퍼를 남겨둘 필요가 있는 경우가 오히려 더 적다. 희안하게 !를 붙이면 hidden이 아니라 active상태다.
+map("n", "qq", ManageBuffer_qq)
 map("n", "gq", ManageBuffer_gq)
 -- gQ: force discard current buffer, even if modified. No prompt.
 map("n", "gQ", ManageBuffer_gQ)

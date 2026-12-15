@@ -559,7 +559,10 @@ end
 ---@param current_tab_only boolean? 현재 탭만 확인할지 여부
 ---@return boolean 마지막 창인지 여부
 M.is_last_window = function(current_tab_only)
-    local win_count = #vim.api.nvim_tabpage_list_wins(0)
+    local win_count = 0
+    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+        if vim.api.nvim_win_get_config(win).relative == "" then win_count = win_count + 1 end
+    end
     local is_last_window = win_count == 1
 
     -- If requested, also check if there's only one tab

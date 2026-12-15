@@ -76,11 +76,25 @@ return {
                 border = {
                     -- style = require("utils").borders.full,
                     style = "rounded",
-                    padding = { 0, 0 },
+                    padding = { 0, 1 },
                 },
                 filter_options = {},
                 win_options = {
                     -- winhighlight = "NormalFloat:NormalFloat,FloatBorder:FloatBorder",
+                },
+            },
+            confirm = {
+                position = {
+                    row = "50%",
+                    col = "50%",
+                },
+                size = {
+                    width = 60,
+                    height = "auto",
+                },
+                border = {
+                    style = "rounded",
+                    padding = { 0, 1 },
                 },
             },
         },

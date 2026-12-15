@@ -15,18 +15,77 @@ local function terminal_job_running(buf)
     return false
 end
 
-local function confirm_close_terminal(buf)
+local function confirm_terminal_action(buf, question)
     if not terminal_job_running(buf) then return true end
     local name = vim.fn.bufname(buf)
     local display = name == "" and ("[" .. buf .. "]") or vim.fn.fnamemodify(name, ":t")
-    local prompt = ("Terminal process is still running: %s\nKill terminal job and close buffer?"):format(display)
+    local prompt = ("Terminal process is still running: %s\n%s"):format(display, question)
     return vim.fn.confirm(prompt, "&Yes\n&No", 2) == 1
 end
 
-local function close_current_window(bufnr, winid)
+local function session_last_real_window()
+    local count = 0
+    for _, tab in ipairs(vim.api.nvim_list_tabpages()) do
+        for _, win in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
+            if vim.api.nvim_win_get_config(win).relative == "" then count = count + 1 end
+        end
+    end
+    return count == 1
+end
+
+local function hidden_modified_buffers(exclude)
+    local out = {}
+    for _, info in ipairs(vim.fn.getbufinfo({ buflisted = 1 })) do
+        local buf = info.bufnr
+        if buf ~= exclude and vim.bo[buf].modified then
+            out[#out + 1] = buf
+        end
+    end
+    return out
+end
+
+local function hidden_modified_label(bufs)
+    local names = {}
+    for _, buf in ipairs(bufs) do
+        local name = vim.fn.bufname(buf)
+        names[#names + 1] = name == "" and ("[" .. buf .. "]") or vim.fn.fnamemodify(name, ":~:.")
+    end
+    if #names == 1 then return names[1] end
+    return ("%d buffers"):format(#names)
+end
+
+-- Close only the current window (qq semantics) with single warnings instead of
+-- Neovim's E162/E37 cascade, and guard against killing a running terminal job.
+local function close_window_like_qq(bufnr, winid)
+    local win = winid or vim.api.nvim_get_current_win()
+    local is_float = vim.api.nvim_win_get_config(win).relative ~= ""
+    local is_terminal = vim.bo[bufnr].buftype == "terminal"
+
+    if not is_terminal and not utils.is_buffer_active_somewhere(bufnr) and vim.api.nvim_get_option_value("modified", { buf = bufnr }) then
+        return vim.notify("Unsaved changes: use gQ to discard, ge/gE to save", vim.log.levels.WARN, { render = "minimal" })
+    end
+
+    if not is_float and session_last_real_window() then
+        local hidden = hidden_modified_buffers(bufnr)
+        if #hidden > 0 then
+            return vim.notify(
+                ("Unsaved changes in hidden buffer(s): %s"):format(hidden_modified_label(hidden)),
+                vim.log.levels.WARN,
+                { render = "minimal" }
+            )
+        end
+        if is_terminal and not confirm_terminal_action(bufnr, "Kill terminal job and exit editor?") then
+            return
+        end
+    end
+
     if utils.is_last_window() then return vim.cmd("q") end
     if vim.bo[bufnr].filetype == "NvimTree" then return vim.cmd("q!") end
-    vim.api.nvim_win_close(winid or 0, false)
+    vim.api.nvim_win_close(win, false)
+end
+
+function M.qq()
+    return close_window_like_qq(vim.api.nvim_get_current_buf(), nil)
 end
 
 function M.nav_buff_after_cleaning(direction)
@@ -293,11 +352,11 @@ function M.gq(bufnr, winid)
     if not vim.api.nvim_buf_is_valid(bufnr) then return vim.notify(bufnr .. " is not valid bufnr.", vim.log.levels.ERROR) end
 
     -- 다른 창/탭에 같은 버퍼가 있으면 qq처럼 현재 창만 닫는다.
-    if utils.is_buffer_active_somewhere(bufnr) then return close_current_window(bufnr, winid) end
+    if utils.is_buffer_active_somewhere(bufnr) then return close_window_like_qq(bufnr, winid) end
 
     local is_terminal = vim.bo[bufnr].buftype == "terminal"
     if is_terminal then
-        if not confirm_close_terminal(bufnr) then return end
+        if not confirm_terminal_action(bufnr, "Kill terminal job and close buffer?") then return end
     elseif vim.api.nvim_get_option_value("modified", { buf = bufnr }) then
         return vim.notify("Unsaved changes: use gQ to discard, ge/gE to save", vim.log.levels.WARN, { render = "minimal" })
     end
@@ -327,7 +386,7 @@ function M.gq(bufnr, winid)
         return
     end
 
-    close_current_window(bufnr, winid)
+    close_window_like_qq(bufnr, winid)
 end
 
 --- Warn and return true if any buffer targeted by a write has no file name.
@@ -367,7 +426,7 @@ function M.gQ()
     if not vim.api.nvim_buf_is_valid(buf) then return vim.notify(buf .. " is not valid bufnr.", vim.log.levels.ERROR) end
 
     -- 다른 창/탭에 같은 버퍼가 있으면 현재 창만 닫는다.
-    if utils.is_buffer_active_somewhere(buf) then return close_current_window(buf) end
+    if utils.is_buffer_active_somewhere(buf) then return close_window_like_qq(buf, nil) end
 
     local name = vim.fn.bufname(buf)
     local display = name == "" and "[No Name]" or vim.fn.fnamemodify(name, ":t")
@@ -679,6 +738,7 @@ KeepCurrentBufferOnly = M.keep_current_buffer_only
 TabOnlyAndCloseHiddenBuffers = M.tab_only_close_hidden
 ManageBuffer_ge = M.ge
 HasUnnamedBuffer = M.has_unnamed_buffer
+ManageBuffer_qq = M.qq
 ManageBuffer_gq = M.gq
 ManageBuffer_gQ = M.gQ
 ManageBuffer_gE = M.gE
