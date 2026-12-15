@@ -20,6 +20,31 @@ local function set_local(win, name, value)
     vim.api.nvim_set_option_value(name, value, { win = win, scope = "local" })
 end
 
+local function is_picker_preview_win(win)
+    return vim.api.nvim_win_is_valid(win) and vim.w[win].snacks_picker_preview == true
+end
+
+local function reset_preview_window(win)
+    if vim.wo[win].winhighlight == TERM_WINHIGHLIGHT then
+        set_local(win, "winhighlight", vim.go.winhighlight)
+    end
+    if vim.wo[win].winbar == FLOAT_WINBAR then
+        set_local(win, "winbar", vim.go.winbar)
+    end
+    if vim.wo[win].signcolumn == TERM_SIGNCOLUMN then
+        set_local(win, "signcolumn", vim.go.signcolumn)
+    end
+    if vim.wo[win].number == TERM_NUMBER then
+        set_local(win, "number", vim.go.number)
+    end
+    if vim.wo[win].numberwidth == TERM_NUMBERWIDTH then
+        set_local(win, "numberwidth", vim.go.numberwidth)
+    end
+    if vim.wo[win].statuscolumn == TERM_STATUSCOLUMN then
+        set_local(win, "statuscolumn", vim.go.statuscolumn)
+    end
+end
+
 local function buf_basename(buf)
     return vim.fn.fnamemodify(vim.api.nvim_buf_get_name(buf), ":t")
 end
@@ -193,6 +218,9 @@ local function save_terminal_window_state(win)
 end
 
 local function restore_terminal_window(win)
+    if is_picker_preview_win(win) then
+        return
+    end
     local saved = vim.w[win].builtin_terminal_saved
     if not saved then
         -- a new window split from a terminal can inherit a subset of its
@@ -258,7 +286,7 @@ end
 -- leaves terminal buffers.
 function ApplyTerminalWindow(win)
     win = (win == nil or win == 0) and vim.api.nvim_get_current_win() or win
-    if not vim.api.nvim_win_is_valid(win) then
+    if not vim.api.nvim_win_is_valid(win) or is_picker_preview_win(win) then
         return
     end
     local buf = vim.api.nvim_win_get_buf(win)
@@ -282,6 +310,12 @@ local function refresh_terminal_window(win)
         return
     end
     local buf = vim.api.nvim_win_get_buf(win)
+    if is_picker_preview_win(win) then
+        if vim.bo[buf].buftype == "terminal" then
+            reset_preview_window(win)
+        end
+        return
+    end
     if vim.bo[buf].buftype == "terminal" then
         ApplyTerminalWindow(win)
     else
@@ -334,9 +368,26 @@ local function refresh_buffer_windows(ev)
     end
 end
 
+local function refresh_terminal_windows_later(buf)
+    if vim.bo[buf].buftype ~= "terminal" then
+        return
+    end
+    vim.schedule(function()
+        if not vim.api.nvim_buf_is_valid(buf) or vim.bo[buf].buftype ~= "terminal" then
+            return
+        end
+        for _, win in ipairs(windows_showing(buf)) do
+            refresh_terminal_window(win)
+        end
+    end)
+end
+
 vim.api.nvim_create_autocmd("BufWinEnter", {
     group = augroup,
-    callback = refresh_buffer_windows,
+    callback = function(ev)
+        refresh_buffer_windows(ev)
+        refresh_terminal_windows_later(ev.buf)
+    end,
 })
 
 vim.api.nvim_create_autocmd("BufEnter", {
@@ -453,8 +504,8 @@ function TermNavigate(direction)
     end
 end
 
-local float_buf
 local float_win
+local float_last_buf
 
 local function float_config()
     local cols, lines = vim.o.columns, vim.o.lines
@@ -471,34 +522,60 @@ local function float_config()
     }
 end
 
+local function is_live_term_buffer(buf)
+    if not buf then
+        return false
+    end
+    return vim.api.nvim_buf_is_valid(buf)
+        and vim.api.nvim_buf_is_loaded(buf)
+        and vim.bo[buf].buflisted
+        and IsTermBuffer(buf)
+        and job_alive(buf)
+end
+
+local function next_live_term_after(buf)
+    local terms = {}
+    for _, term in ipairs(vim.api.nvim_list_bufs()) do
+        if is_live_term_buffer(term) then
+            terms[#terms + 1] = term
+        end
+    end
+    if #terms == 0 then
+        return
+    end
+    table.sort(terms)
+    if buf then
+        for _, term in ipairs(terms) do
+            if term > buf then
+                return term
+            end
+        end
+    end
+    return terms[1]
+end
+
 local function close_float()
     if float_win and vim.api.nvim_win_is_valid(float_win) then
+        local buf = vim.api.nvim_win_get_buf(float_win)
+        if IsTermBuffer(buf) then
+            float_last_buf = buf
+        end
         vim.cmd.stopinsert()
         vim.api.nvim_win_close(float_win, false)
     end
     float_win = nil
 end
 
-local function spawn_float(name)
+local function spawn_float()
     local buf = vim.api.nvim_create_buf(false, true)
     vim.bo[buf].buflisted = true
     local win = vim.api.nvim_open_win(buf, true, float_config())
-    if name then
-        -- jobstart(term=true) overwrites the buffer name, so set it afterwards
-        vim.b[buf].term_no_auto_name = true
-    end
     local job = vim.fn.jobstart({ vim.o.shell }, { term = true })
     if job <= 0 then
         vim.notify("Failed to start terminal", vim.log.levels.ERROR)
         vim.api.nvim_win_close(win, true)
         vim.api.nvim_buf_delete(buf, { force = true })
         return
-    end
-    if name then
-        if not pcall(vim.api.nvim_buf_set_name, buf, name) then
-            vim.b[buf].term_no_auto_name = nil
-            auto_name(buf, 0)
-        end
     end
     if vim.bo[buf].filetype == "" then
         vim.bo[buf].filetype = "terminal"
@@ -510,6 +587,7 @@ local function spawn_float(name)
         once = true,
         callback = function()
             if float_win and vim.api.nvim_win_is_valid(float_win) and vim.api.nvim_win_get_buf(float_win) == buf then
+                float_last_buf = buf
                 vim.api.nvim_win_close(float_win, false)
                 float_win = nil
             end
@@ -519,23 +597,42 @@ local function spawn_float(name)
     return buf, win
 end
 
+local function track_float_buffer()
+    if not (float_win and vim.api.nvim_win_is_valid(float_win)) then
+        return
+    end
+    if vim.api.nvim_get_current_win() ~= float_win then
+        return
+    end
+    local buf = vim.api.nvim_get_current_buf()
+    if IsTermBuffer(buf) then
+        float_last_buf = buf
+    end
+end
+
+vim.api.nvim_create_autocmd({ "BufWinEnter", "BufEnter", "WinEnter" }, {
+    group = augroup,
+    callback = track_float_buffer,
+})
+
 function ToggleFloatTerm()
     if float_win and vim.api.nvim_win_is_valid(float_win) then
         close_float()
         return
     end
     float_win = nil
-    if not (float_buf and vim.api.nvim_buf_is_valid(float_buf)) then
-        float_buf = nil
-        float_buf, float_win = spawn_float(nil)
-    elseif not job_alive(float_buf) then
-        local name = term_name(float_buf)
-        vim.api.nvim_buf_delete(float_buf, { force = true })
-        float_buf, float_win = spawn_float(name)
-    else
-        float_win = vim.api.nvim_open_win(float_buf, true, float_config())
+    local target = is_live_term_buffer(float_last_buf) and float_last_buf or next_live_term_after(float_last_buf)
+    if target then
+        float_win = vim.api.nvim_open_win(target, true, float_config())
+        float_last_buf = target
         ApplyTerminalWindow(float_win)
         vim.cmd.startinsert()
+    else
+        local buf, win = spawn_float()
+        if buf then
+            float_last_buf = buf
+            float_win = win
+        end
     end
 end
 
