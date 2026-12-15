@@ -33,18 +33,28 @@ local function session_last_real_window()
     return count == 1
 end
 
-local function hidden_modified_buffers(exclude)
+local function modified_buffers()
     local out = {}
     for _, info in ipairs(vim.fn.getbufinfo({ buflisted = 1 })) do
         local buf = info.bufnr
-        if buf ~= exclude and vim.bo[buf].modified then
+        if vim.bo[buf].modified then
             out[#out + 1] = buf
         end
     end
     return out
 end
 
-local function hidden_modified_label(bufs)
+local function running_terminal_buffers()
+    local out = {}
+    for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+        if vim.api.nvim_buf_is_valid(buf) and vim.api.nvim_buf_is_loaded(buf) and terminal_job_running(buf) then
+            out[#out + 1] = buf
+        end
+    end
+    return out
+end
+
+local function buffer_label(bufs)
     local names = {}
     for _, buf in ipairs(bufs) do
         local name = vim.fn.bufname(buf)
@@ -54,28 +64,41 @@ local function hidden_modified_label(bufs)
     return ("%d buffers"):format(#names)
 end
 
--- Close only the current window (qq semantics) with single warnings instead of
--- Neovim's E162/E37 cascade, and guard against killing a running terminal job.
+local function confirm_terminal_exit(bufs)
+    local names = {}
+    for _, buf in ipairs(bufs) do
+        local name = vim.fn.bufname(buf)
+        names[#names + 1] = name == "" and ("[" .. buf .. "]") or vim.fn.fnamemodify(name, ":t")
+    end
+    local label = #names == 1 and names[1] or (#names .. " terminal jobs")
+    local plural = #names == 1 and "" or "s"
+    local prompt = ("Terminal process is still running: %s\nKill terminal job%s and exit editor?"):format(label, plural)
+    return vim.fn.confirm(prompt, "&Yes\n&No", 2) == 1
+end
+
+-- Close only the current window (qq semantics). Unsaved/terminal guards apply
+-- only when this window is the last real window of the whole session; closing
+-- any other window/tab leaves modified buffers hidden and terminal jobs alive.
 local function close_window_like_qq(bufnr, winid)
     local win = winid or vim.api.nvim_get_current_win()
     local is_float = vim.api.nvim_win_get_config(win).relative ~= ""
-    local is_terminal = vim.bo[bufnr].buftype == "terminal"
-
-    if not is_terminal and not utils.is_buffer_active_somewhere(bufnr) and vim.api.nvim_get_option_value("modified", { buf = bufnr }) then
-        return vim.notify("Unsaved changes: use gQ to discard, ge/gE to save", vim.log.levels.WARN, { render = "minimal" })
-    end
 
     if not is_float and session_last_real_window() then
-        local hidden = hidden_modified_buffers(bufnr)
-        if #hidden > 0 then
+        local running_terms = running_terminal_buffers()
+        if #running_terms > 0 and not confirm_terminal_exit(running_terms) then
+            return
+        end
+
+        local modified = modified_buffers()
+        if #modified > 0 then
+            if #modified == 1 and modified[1] == bufnr then
+                return vim.notify("Unsaved changes: use gQ to discard, ge/gE to save", vim.log.levels.WARN, { render = "minimal" })
+            end
             return vim.notify(
-                ("Unsaved changes in hidden buffer(s): %s"):format(hidden_modified_label(hidden)),
+                ("Unsaved changes in buffer(s): %s"):format(buffer_label(modified)),
                 vim.log.levels.WARN,
                 { render = "minimal" }
             )
-        end
-        if is_terminal and not confirm_terminal_action(bufnr, "Kill terminal job and exit editor?") then
-            return
         end
     end
 
