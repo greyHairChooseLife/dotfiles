@@ -5,7 +5,7 @@ local NAME_PREFIX = "Term: "
 -- then the terminal name without the `Term: ` prefix. Non-floating terminals
 -- use the lualine statusline extension instead.
 local FLOAT_WINBAR = "%#TermWinBar#   %#TermWinBarName#  %{v:lua.TerminalDisplayName()}  %#TermWinBar# "
-local TERM_WINHIGHLIGHT = "Normal:TerminalNormal,FoldColumn:TerminalSignColumn,SignColumn:TerminalSignColumn,EndOfBuffer:TerminalEOB,LineNr:TerminalLineNr,CursorLineNr:TerminalLineNr,FloatBorder:TerminalFloatBorder"
+local TERM_WINHIGHLIGHT = "Normal:TerminalNormal,NormalNC:TerminalNormal,NormalFloat:TerminalNormal,FoldColumn:TerminalSignColumn,SignColumn:TerminalSignColumn,EndOfBuffer:TerminalEOB,LineNr:TerminalLineNr,CursorLineNr:TerminalLineNr,FloatBorder:TerminalFloatBorder"
 local TERM_SIGNCOLUMN = "no"
 local TERM_NUMBER = true
 local TERM_RELATIVENUMBER = false
@@ -18,31 +18,6 @@ local augroup = vim.api.nvim_create_augroup("BuiltinTerminal", { clear = true })
 -- Neovim build, so set the window-local value explicitly
 local function set_local(win, name, value)
     vim.api.nvim_set_option_value(name, value, { win = win, scope = "local" })
-end
-
-local function is_picker_preview_win(win)
-    return vim.api.nvim_win_is_valid(win) and vim.w[win].snacks_picker_preview == true
-end
-
-local function reset_preview_window(win)
-    if vim.wo[win].winhighlight == TERM_WINHIGHLIGHT then
-        set_local(win, "winhighlight", vim.go.winhighlight)
-    end
-    if vim.wo[win].winbar == FLOAT_WINBAR then
-        set_local(win, "winbar", vim.go.winbar)
-    end
-    if vim.wo[win].signcolumn == TERM_SIGNCOLUMN then
-        set_local(win, "signcolumn", vim.go.signcolumn)
-    end
-    if vim.wo[win].number == TERM_NUMBER then
-        set_local(win, "number", vim.go.number)
-    end
-    if vim.wo[win].numberwidth == TERM_NUMBERWIDTH then
-        set_local(win, "numberwidth", vim.go.numberwidth)
-    end
-    if vim.wo[win].statuscolumn == TERM_STATUSCOLUMN then
-        set_local(win, "statuscolumn", vim.go.statuscolumn)
-    end
 end
 
 local function buf_basename(buf)
@@ -218,9 +193,6 @@ local function save_terminal_window_state(win)
 end
 
 local function restore_terminal_window(win)
-    if is_picker_preview_win(win) then
-        return
-    end
     local saved = vim.w[win].builtin_terminal_saved
     if not saved then
         -- a new window split from a terminal can inherit a subset of its
@@ -286,7 +258,7 @@ end
 -- leaves terminal buffers.
 function ApplyTerminalWindow(win)
     win = (win == nil or win == 0) and vim.api.nvim_get_current_win() or win
-    if not vim.api.nvim_win_is_valid(win) or is_picker_preview_win(win) then
+    if not vim.api.nvim_win_is_valid(win) then
         return
     end
     local buf = vim.api.nvim_win_get_buf(win)
@@ -310,12 +282,6 @@ local function refresh_terminal_window(win)
         return
     end
     local buf = vim.api.nvim_win_get_buf(win)
-    if is_picker_preview_win(win) then
-        if vim.bo[buf].buftype == "terminal" then
-            reset_preview_window(win)
-        end
-        return
-    end
     if vim.bo[buf].buftype == "terminal" then
         ApplyTerminalWindow(win)
     else

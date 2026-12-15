@@ -816,7 +816,16 @@ local config = {
                 return ex.snacks_preview(ctx)
             end
         end
-        return _G.Snacks.picker.preview.file(ctx)
+        local ret = _G.Snacks.picker.preview.file(ctx)
+        local item = ctx.item
+        if item and item.buf and vim.api.nvim_buf_is_valid(item.buf) and vim.bo[item.buf].buftype == "terminal" then
+            local win = ctx.win
+            if win and vim.api.nvim_win_is_valid(win) and vim.bo[vim.api.nvim_win_get_buf(win)].buftype == "terminal" then
+                local last = vim.api.nvim_buf_line_count(item.buf)
+                if last > 0 then pcall(vim.api.nvim_win_set_cursor, win, { last, 0 }) end
+            end
+        end
+        return ret
     end,
     ---@class snacks.picker.jump.Config
     jump = {
