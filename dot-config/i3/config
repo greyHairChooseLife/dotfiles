@@ -116,6 +116,9 @@ bindsym $mod+Mod1+d exec "pactl set-sink-mute @DEFAULT_SINK@ toggle; $HOME/.conf
 bindsym $mod+Mod1+q exec "brightnessctl s 5%-; $HOME/.config/i3/script/notify_brightness.sh DOWN"
 bindsym $mod+Mod1+w exec "brightnessctl s +5%; $HOME/.config/i3/script/notify_brightness.sh UP"
 
+# warpd history 초기화 (Super+Alt+h). ; 히스토리 기록 삭제.
+bindsym $mod+Mod1+h exec "rm -f ~/.local/share/warpd/history; notify-send 'warpd' 'history cleared'"
+
 # focus_follows_mouse no
 
 # change focus
@@ -482,3 +485,4 @@ exec --no-startup-id dunst
 exec --no-startup-id brave
 exec --no-startup-id kime
 exec --no-startup-id flameshot
+exec --no-startup-id warpd # normal 모드만 사용. Super+; 진입.

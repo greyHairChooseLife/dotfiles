@@ -204,6 +204,7 @@ AUR_PKGS=(
     ttf-d2coding-nerd
     ttf-dejavu-nerd
     vi-mongo
+    warpd
     wifitui
     wkhtmltopdf-bin
     xbanish

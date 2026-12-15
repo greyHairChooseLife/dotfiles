@@ -1,0 +1,57 @@
+# warpd config (dotfiles 관리: dot-config/warpd/config → ~/.config/warpd/config)
+# 적용: warpd 재시작 후 반영 (i3 자동시작, 수동은 `warpd` 실행)
+# 참고: warpd --list-options 로 전체 옵션 확인
+
+# --- 전역 활성화: normal 모드만 사용 ---
+# Super+; 로 normal 모드 진입.
+# normal 모드 안에서는 x(힌트)/g(그리드)/;(히스토리)가 그대로 되므로 유사시 사용 가능.
+activation_key: M-;
+
+# 나머지는 실수로 안 눌리는 키(Ctrl+Alt+Super+문자)로 치움.
+# v1.3.5 바이너리는 unbind 값을 지원하지 않으므로 이 방식 사용.
+hint_activation_key: C-A-M-x
+hint2_activation_key: C-A-M-X
+grid_activation_key: C-A-M-g
+history_activation_key: C-A-M-h
+screen_activation_key: C-A-M-s
+hint_oneshot_key: C-A-M-l
+hint2_oneshot_key: C-A-M-L
+
+# --- normal 모드 표시 ---
+# normal 모드 진입 시 우상단에 녹색 점 표시. 모드 착각 방지용.
+indicator: none # topright, topleft, bottomright, bottomleft, none
+indicator_color: #00ff00
+indicator_size: 12
+
+# --- 힌트: 작게, 성기게, 어두운 형광 연두 ---
+# Arial은 Arch에 보통 없으므로 Noto Sans 사용.
+hint_font: Noto Sans
+hint_size: 14
+hint_bgcolor: #151a0c
+hint_fgcolor: #84cc16
+# 힌트 수 = 문자 수의 제곱. 14자 = 196개.
+hint_chars: abcdefghijklmn
+# 더 어둡게: #65a30d, 더 밝게: #a3e635. 크기는 hint_size로 조절.
+
+# --- normal 커서 (v1.3.5 미지원. warpd-git 필요) ---
+# 아래 둘은 master 전용이라 1.3.5에서는 데몬이 죽는다. 켜지 말 것.
+# 시스템 커서 사용 (주황 박스 대신 화살표 그대로). indicator 점은 그대로 뜬다.
+# normal_system_cursor: 1
+# 깜빡임은 warpd 박스 커서일 때만 동작 (켜짐ms 꺼짐ms). 시스템 커서와 동시 사용 불가.
+# normal_blink_interval: 600 400
+
+# --- 포인터 속도 ---
+speed: 200
+max_speed: 2500
+# 다이나믹 조절은 숫자 prefix + 가속 키로 한다:
+# 3j 처럼 숫자+방향 (비례 이동), a 누른 채 이동 (가속), d 누른 채 이동 (정밀 50px/s).
+# H/M/L 화면 상/중/하 점프, 0/$ 좌/우 끝 점프도 있다.
+
+# --- 종료 키 ---
+# i로도 종료. normal 모드에서 i는 빈 키라 충돌 없음. esc도 유지.
+exit: esc i
+
+# --- 기본 유지, 메모 ---
+# 전역: Super+; = normal 진입. normal 내부: hjkl 이동, H/M/L 상/중/하, 0/$ 좌/우 끝,
+# m/,/. = 좌/중/우 클릭, n/-// = 클릭 후 즉시 종료(원샷), v 드래그, c 복사 후 종료,
+# e/r 스크롤, x 힌트, g 그리드, ; 히스토리, a 가속, d 정밀, esc/i 종료
