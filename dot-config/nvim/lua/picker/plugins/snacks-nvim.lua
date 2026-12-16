@@ -8,7 +8,10 @@ return {
     lazy = false,
     config = function()
         require("snacks").setup({
-            image = { enabled = not require("utils").is_alacritty },
+            image = {
+                enabled = not require("utils").is_alacritty,
+                resolve = require("note_taking.excalidraw_inline").resolve,
+            },
             picker = require("picker.plugins.configs.snacks-picker"),
             scroll = require("UI.plugins.configs.snacks-scroll"),
             bigfile = { enabled = true },
