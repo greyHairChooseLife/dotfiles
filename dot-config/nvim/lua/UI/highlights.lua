@@ -374,6 +374,14 @@ local template = [[
 
 
 
+  " MEMO:: Flash (picker-only jump labels, no hot pink)
+  highlight FlashLabel guifg=$match guibg=NONE gui=bold
+  highlight FlashMatch guifg=$match guibg=NONE gui=NONE
+  highlight FlashCurrent guifg=$on_accent guibg=$match gui=bold
+  highlight FlashBackdrop guifg=$faint_soft guibg=NONE gui=NONE
+  highlight FlashCursor guifg=$on_accent guibg=$match gui=bold
+
+
   " MEMO:: Snacks
   highlight SnacksPickerInputTitle guibg=$bg_panel guifg=$sage
   " highlight SnacksPickerListCursorLine guibg=$bg_note guifg=NONE

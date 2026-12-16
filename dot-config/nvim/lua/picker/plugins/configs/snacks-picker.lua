@@ -559,9 +559,36 @@ local actions = {
         require("flash").jump({
             -- "." excludes padding empty lines below the last item
             pattern = "^.",
-            labels = "asdfghjklqwertyuiopzxcvbnm1234",
+            labels = "asdfghjklqwertyuiopzxcvbnm1234567890;',./=[`!@#$%:&*()",
             label = {
-                after = { 0, 0 },
+                -- uppercase=true: flash appends A-Z -> 54 + 26 = 80 labels.
+                uppercase = true,
+                current = false,
+                -- NOTE: inline style adds +1 col to `before`, so `true`
+                -- ({0,-1} -> {0,0}) lands exactly at line start.
+                -- {0,0} would land AFTER the icon (the gap bug).
+                before = true,
+                after = false,
+                style = "inline",
+                -- Exactly 1-column gap: rows already start with a gutter
+                -- space, so only add ours when the first char isn't blank.
+                format = function(o)
+                    local ok, lines = pcall(
+                        vim.api.nvim_buf_get_lines,
+                        vim.api.nvim_win_get_buf(o.match.win),
+                        o.match.pos[1] - 1,
+                        o.match.pos[1],
+                        false
+                    )
+                    local first = ok and lines[1] and lines[1]:sub(1, 1) or ""
+                    local gap = (first == " " or first == "\t") and "" or " "
+                    return { { o.match.label .. gap, o.hl_group } }
+                end,
+            },
+            highlight = { backdrop = false, matches = false },
+            -- <c-s> again while labels are shown = toggle off (no jump).
+            actions = {
+                ["<c-s>"] = function() return false end,
             },
             search = {
                 mode = "search",
