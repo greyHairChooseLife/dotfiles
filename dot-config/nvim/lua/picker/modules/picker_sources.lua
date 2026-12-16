@@ -261,6 +261,14 @@ local log_actions = {
 local log_config = {
     auto_close = false,
     actions = log_actions,
+    -- Huge commits freeze the UI for seconds under the default fancy renderer
+    -- (unbounded extmark render of full `git show`). Syntax highlight renders
+    -- the same output in milliseconds.
+    previewers = {
+        diff = {
+            style = "syntax",
+        },
+    },
     win = {
         input = {
             keys = {
