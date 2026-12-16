@@ -60,15 +60,34 @@ function Save_buf_ref_of_visual_selection_to_register_for_AI_prompt()
     vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<Esc>", true, false, true), "n", false)
 
     vim.schedule(function()
+        local bufnr = vim.api.nvim_get_current_buf()
         local start_line, _ = unpack(vim.api.nvim_buf_get_mark(0, "<"))
         local end_line, _ = unpack(vim.api.nvim_buf_get_mark(0, ">"))
+        if start_line > end_line then
+            start_line, end_line = end_line, start_line
+        end
 
-        local result = string.format("#buffer:%s-%s", start_line, end_line)
+        local result
+        if start_line == end_line then
+            result = string.format("#buffer%d:%d", bufnr, start_line)
+        else
+            result = string.format("#buffer%d:%d-%d", bufnr, start_line, end_line)
+        end
 
         -- 텍스트를 레지스트리에 저장
         vim.fn.setreg("+", result)
+        vim.fn.setreg("B", bufnr)
         vim.fn.setreg("S", start_line)
         vim.fn.setreg("E", end_line)
-        vim.notify("copied 'Buf Ref' for AI!", vim.log.levels.INFO)
+        vim.notify("copied '" .. result .. "' for AI!", vim.log.levels.INFO)
     end)
+end
+
+-- Normal mode: 현재 버퍼 전체를 가리키는 ref를 레지스트리에 저장
+function Save_buf_ref_of_current_buffer_to_register_for_AI_prompt()
+    local bufnr = vim.api.nvim_get_current_buf()
+    local result = string.format("#buffer%d", bufnr)
+    vim.fn.setreg("+", result)
+    vim.fn.setreg("B", bufnr)
+    vim.notify("copied '" .. result .. "' for AI!", vim.log.levels.INFO)
 end
