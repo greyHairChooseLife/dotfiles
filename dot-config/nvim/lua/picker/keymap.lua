@@ -33,7 +33,21 @@ map("n", ",.w", my_picker_src.grep)
 map("v", ",.w", my_picker_src.grep_visual)
 map("n", ",.W", my_picker_src.grep_current_buffers)
 map("v", ",.W", my_picker_src.grep_current_buffers_visual)
--- map({ "n", "x" }, ",.c", my_picker_src.grep_word)
+map({ "n", "v" }, ",.c", function()
+    local m = vim.fn.mode()
+    local mode = (m == "v" or m == "V" or m == "\22") and "v" or "n"
+    local visual = nil
+    if mode == "v" then
+        local s = vim.fn.getpos("v")
+        local e = vim.fn.getpos(".")
+        local srow, erow = s[2], e[2]
+        if srow > erow then
+            srow, erow = erow, srow
+        end
+        visual = { srow = srow, scol = s[3], erow = erow, ecol = e[3] }
+    end
+    extra.commands.show({ bufnr = vim.api.nvim_get_current_buf(), mode = mode, visual = visual })
+end)
 map("n", ",.z", my_picker_src.grep_current_buffer)
 map("v", ",.z", my_picker_src.grep_current_buffer_visual)
 

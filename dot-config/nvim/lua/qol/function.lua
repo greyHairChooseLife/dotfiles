@@ -439,15 +439,21 @@ function Format_json_with_jq()
 end
 
 ---@param opt? { selected?: boolean }
+---@param opt? { selected?: boolean, cmd?: string }
 function RunBufferToTerminalRight(opt)
     opt = opt or {}
-    local lines
-    if opt.selected then
-        lines = get_visual_selection()
+    local cmd
+    if opt.cmd then
+        cmd = opt.cmd -- 직접 지정 (palette 등에서 호출)
     else
-        lines = { vim.api.nvim_get_current_line() } -- normal: 커서 라인만 실행
+        local lines
+        if opt.selected then
+            lines = get_visual_selection()
+        else
+            lines = { vim.api.nvim_get_current_line() } -- normal: 커서 라인만 실행
+        end
+        cmd = table.concat(lines, "\n")
     end
-    local cmd = table.concat(lines, "\n")
     if cmd:gsub("%s", "") == "" then
         vim.notify("Empty selection", vim.log.levels.WARN)
         return
