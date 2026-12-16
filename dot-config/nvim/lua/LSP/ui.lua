@@ -37,6 +37,7 @@ vim.diagnostic.config({
 local PYREFLY_SUPPRESSED = {
     ["unused-variable"] = true, -- ruff F841
     ["unknown-name"] = true, -- ruff F821
+    ["unused-import"] = true, -- ruff F401
 }
 
 local publish_diagnostics = vim.lsp.handlers["textDocument/publishDiagnostics"]
