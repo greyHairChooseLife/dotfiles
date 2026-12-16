@@ -401,6 +401,9 @@ local template = [[
   highlight DebugStoppedText guifg=$green_bright guibg=NONE
   highlight DebugStoppedLine guifg=NONE guibg=$bg_panel
 
+  " MEMO:: FocusHere
+  highlight FocusHereDim guifg=$faint_soft gui=NONE
+
   " MEMO:: Atone(undotree)
   highlight AtoneCurrentNode guifg=$green_bright gui=NONE
 

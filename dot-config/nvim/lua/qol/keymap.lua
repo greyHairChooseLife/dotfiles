@@ -50,7 +50,7 @@ map("v", "v", "<Esc>")
 
 map({ "n", "v" }, "Z", "<Cmd>Focus<CR>")
 map("v", ",<Space>", ":FocusHere<CR>", opt)
-map("n", ",<Space>", "<cmd>FocusClear<CR>", opt)
+map("n", ",<Space>", "<cmd>FocusToggle<CR>", opt)
 map("n", "<leader><leader>", function()
     vim.cmd("NoiceDismiss")
     BlinkCursorLine()
