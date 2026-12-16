@@ -163,7 +163,7 @@ return {
                             separator = " & ",
                         },
                         -- List of LSP names to ignore (e.g., `null-ls`):
-                        ignore_lsp = { "copilot" },
+                        ignore_lsp = {},
                         color = {
                             bg = colors.bg,
                             fg = colors.git_add,
@@ -353,7 +353,6 @@ return {
                 lualine_components.my_nvimTree,
                 lualine_components.my_fugitive,
                 lualine_components.my_oil,
-                lualine_components.my_copilot_chat,
                 lualine_components.my_sidekick,
             },
         })

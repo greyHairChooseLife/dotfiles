@@ -205,7 +205,7 @@ export default function (pi: ExtensionAPI) {
       nvim_session: [
         "Running inside the Neovim integrated terminal.",
         `Neovim server: ${server}`,
-        "Buffer references look like #buffer42 (whole buffer), #buffer42:10 (single line), or #buffer42:10-20 (line range, 1-indexed, inclusive). #tab7 means every file buffer shown in tab 7. The ,r keybind copies a #buffer reference to the clipboard; the agent keys add #buffer or #tab references to the prompt.",
+        "Buffer references look like #buffer42 (whole buffer), #buffer42:10 (single line), or #buffer42:10-20 (line range, 1-indexed, inclusive). #tab7 means every file buffer shown in tab 7. The agent keys add #buffer or #tab references to the prompt.",
         "When the prompt contains a #buffer reference, call the nvim_read_buffer tool with the parsed buffer number and line range. When it contains a #tab reference, call the nvim_read_tab tool with the tabpage id. Never guess buffer contents.",
         "Prefer the tool result over the file on disk; the buffer may have unsaved changes. Use the path from the tool result with read/edit only for wider context.",
       ].join("\n"),

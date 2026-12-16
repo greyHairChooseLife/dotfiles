@@ -5,14 +5,6 @@ local opt = { noremap = true, silent = true }
 -- MEMO:: context provider
 map("n", ",y", Save_entire_buffer_to_register_for_AI_prompt, opt)
 map("v", ",y", Save_visual_selection_to_register_for_AI_prompt, opt)
-map("v", ",r", Save_buf_ref_of_visual_selection_to_register_for_AI_prompt, opt)
-map("n", ",r", Save_buf_ref_of_current_buffer_to_register_for_AI_prompt, opt)
-
--- MEMO:: copilot.lua
-map("i", "<A-l>", function()
-    require("copilot.suggestion").accept_word() -- virtual text가 자꾸 사라져서 짜증난다
-    require("copilot.suggestion").next()
-end, opt)
 
 -- MEMO:: TTS
 map("v", ",v", "<cmd>TTS<CR>", opt)
