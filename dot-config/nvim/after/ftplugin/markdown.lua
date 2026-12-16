@@ -78,6 +78,8 @@ end
 
 map("n", "<Space><Space>", ToggleBracket, { buffer = true })
 
+require("note_taking.link_shorten").attach(vim.api.nvim_get_current_buf())
+
 -- MEMO:: callout/표준 양식은 snippets/markdown.json. render-markdown 표준 방식 확정 시 prefix/body 재조정.
 -- ,t ,d ,D는 markdown 전용. 코드 주석 ,,T..는 lua/qol/snip.lua 유지.
 map("i", ",t", function()
@@ -98,11 +100,11 @@ map("i", ",D", function()
     vim.api.nvim_put({ date_text .. " " .. kor_day .. " " .. time_text }, "c", false, true)
 end, { noremap = true, silent = true, buffer = true })
 
-map("v", "<C-b>", ":lua require('markdowny').bold()<cr>", { buffer = true })
-map("v", "<C-i>", ":lua require('markdowny').italic()<cr>", { buffer = true })
-map("v", "<C-c>", ":lua require('markdowny').cancel()<cr>", { buffer = true })
-map("v", "<C-k>", ":lua require('markdowny').link()<cr>", { buffer = true })
-map("v", "<C-e>", ":lua require('markdowny').code()<cr>", { buffer = true })
+map("v", "<C-b>", ":lua require('note_taking.markdown_surround').bold()<cr>", { buffer = true })
+map("v", "<C-i>", ":lua require('note_taking.markdown_surround').italic()<cr>", { buffer = true })
+map("v", "<C-c>", ":lua require('note_taking.markdown_surround').cancel()<cr>", { buffer = true })
+map("v", "<C-k>", ":lua require('note_taking.markdown_surround').link()<cr>", { buffer = true })
+map("v", "<C-e>", ":lua require('note_taking.markdown_surround').code()<cr>", { buffer = true })
 
 map("n", "<CR>", "<cmd>RenderMarkdown buf_toggle<CR>", { buffer = true })
 

@@ -124,8 +124,6 @@ return {
                 if #sections == 6 then
                     return " ▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂                                                                             "
                 end
-                if #sections == 5 then return " ▂▂▂▂▂▂▂▂▂▂▂▂▂ " end
-                if #sections == 6 then return " ▂▂▂▂ " end
             end,
             -- Turn on / off any sign column related rendering
             sign = false,
@@ -281,9 +279,9 @@ return {
             },
             checked = {
                 -- Replaces '[x]' of 'task_list_marker_checked'
-                icon = "󰱒", -- '󰡖',  󰗠󰗡󰬧   󰣪 󱌸 󰵿  󰈸
-                -- Highligh for the checked icon
-                highlight = "RenderMarkdownChecked",
+                icon = " 󰗠 DONE ",
+                -- custom done ([x] chip) never wins over this builtin, so the chip lives here
+                highlight = "RenderMarkdownMySimpleDone",
                 -- Highlight for item associated with checked checkbox.
                 scope_highlight = "RenderMarkdownCheckedScope",
             },
@@ -303,7 +301,6 @@ return {
                     highlight = "RenderMarkdownMySimpleTodo",
                     scope_highlight = nil,
                 },
-                done = { raw = "[x]", rendered = " 󰗠 DONE ", highlight = "RenderMarkdownMySimpleDone" },
                 cancel = { raw = "[cc]", rendered = " 󰜺 cancel ", highlight = "RenderMarkdownMySimpleCancel" },
                 checkbox_cancel = {
                     raw = "[c]",
@@ -407,7 +404,7 @@ return {
             test = { raw = "[!ts]", rendered = "󰨸 TEST ", highlight = "RenderMarkdownMyTest" },
             todo = { raw = "[!td]", rendered = " 󰥔 TODO ", highlight = "RenderMarkdownMySimpleTodo" },
             tododone = { raw = "[!tdd]", rendered = " 󰗠 DONE ", highlight = "RenderMarkdownMySimpleDone" },
-            todocancel = { raw = "[!tdc]", rendered = " 󰜺 CANCEl ", highlight = "RenderMarkdownMySimpleCancel" },
+            todocancel = { raw = "[!tdc]", rendered = " 󰜺 CANCEL ", highlight = "RenderMarkdownMySimpleCancel" },
             my_question = { raw = "[!qt]", rendered = "󰴩.", highlight = "RenderMarkdownMyQuestion" },
             reference = { raw = "[!rf]", rendered = "󰉢 REFERENCE ", highlight = "RenderMarkdownMyReference" },
             log = { raw = "[!lg]", rendered = "󰨸 Log ", highlight = "RenderMarkdownMyTest" },
@@ -432,7 +429,7 @@ return {
             wiki = {
                 icon = "󱗖 ",
                 body = function() return nil end,
-                highlight = "RenderMarkdownYoutubeLink",
+                highlight = "RenderMarkdownDocLink",
             },
             -- Define custom destination patterns so icons can quickly inform you of what a link
             -- contains. Applies to 'inline_link', 'uri_autolink', and wikilink nodes. When multiple
@@ -484,7 +481,7 @@ return {
             concealcursor = {
                 -- Used when not being rendered, get user setting
                 default = vim.api.nvim_get_option_value("concealcursor", {}),
-                -- Used when being rendered, disable concealing text in all modes
+                -- Used when being rendered, conceal only in normal mode (raw text while editing)
                 rendered = "n",
             },
             -- showbreak = { default = vim.api.nvim_get_option_value('showbreak', {}), rendered = '  ' },

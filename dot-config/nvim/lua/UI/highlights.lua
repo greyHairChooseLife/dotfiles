@@ -197,10 +197,8 @@ local template = [[
   " `<i>text</i>` HTML tag content, see html.tag.i in render-markdown.lua
   highlight RenderMarkdownItalic guifg=$beige gui=italic
 
-  " MEMO:: no guibg on purpose. render-markdown draws this group as a full line
-  " highlight at priority 4096, so any guibg here paints over inline code (x)
-  " inside a heading. Same color as Normal bg for H2-H6, so no visual loss.
-  highlight RenderMarkdownH1Bg guifg=$orange_light guibg=NONE gui=bold,italic
+  " MEMO:: H1만 배경 있음. inline code (x)가 H1 안에 있으면 배경에 묻힘. 드묾.
+  highlight RenderMarkdownH1Bg guifg=$fg_on_chip guibg=$bar_fg gui=bold
   highlight RenderMarkdownH2Bg guibg=NONE guifg=$blue
   highlight RenderMarkdownH3Bg guibg=NONE guifg=$tan
   highlight RenderMarkdownH4Bg guibg=NONE guifg=$beige
@@ -214,21 +212,22 @@ local template = [[
   highlight RenderMarkdownH5 guifg=$bg guibg=$bg    gui=bold
   highlight RenderMarkdownH6 guifg=$bg guibg=$bg    gui=bold
 
-  highlight RenderMarkdownDocLink guifg=$orange_light gui=bold
-  highlight RenderMarkdownWebLink guifg=$link gui=bold
-  highlight RenderMarkdownFileLink guifg=$orange_light gui=bold
-  highlight RenderMarkdownYoutubeLink guifg=$red_hot gui=bold
-  highlight RenderMarkdownDiaryLink guifg=$beige gui=bold
+  highlight RenderMarkdownDocLink guifg=$lightblue gui=underline
+  highlight RenderMarkdownWebLink guifg=$lightblue gui=underline
+  highlight RenderMarkdownFileLink guifg=$lightblue gui=underline
+  highlight RenderMarkdownYoutubeLink guifg=$lightblue gui=underline
+  highlight RenderMarkdownDiaryLink guifg=$lightblue gui=underline
 
   " markup highlight for TreeSitter
-  highlight @markup.link guifg=$link
-  highlight @markup.link.label guifg=$beige "FFF500
+  highlight @markup.link guifg=$lightblue gui=underline
+  highlight @markup.link.url guifg=$lightblue gui=underline
+  highlight @markup.link.label guifg=$lightblue gui=underline
   highlight @markup.strong guifg=$tan gui=bold
   highlight @markup.italic guifg=$beige gui=italic
   highlight @markup guifg=$fg_markup
   " tokyonight sets @markup.heading.N.markdown with a blended guibg per level.
   " guibg=NONE removes it, so only the heading text color remains.
-  highlight @markup.heading.1.markdown guifg=$markdown_h1 guibg=NONE
+  highlight @markup.heading.1.markdown guifg=$markdown_h1 guibg=NONE gui=bold
   highlight @markup.heading.2.markdown guifg=$heading_text guibg=NONE
   highlight @markup.heading.3.markdown guifg=$heading_text guibg=NONE
   highlight @markup.heading.4.markdown guifg=$heading_text guibg=NONE
