@@ -76,9 +76,8 @@ return {
             dashboard.button("O", "Old (global)", function() picker.recent_global() end),
 
             dashboard.button("_", "                             ________   AI _____", ""),
-            dashboard.button("cc", "Copilot", function()
-                local cdc_func = require("AI.codecompanion.utils.general")
-                cdc_func.create_new()
+            dashboard.button("aa", "Agent", function()
+                AgentFocus()
                 vim.cmd("only")
             end),
             dashboard.button("ap", "AI Prompt", ":cd ~/.pi/agent | e APPEND_SYSTEM.md<CR>"),

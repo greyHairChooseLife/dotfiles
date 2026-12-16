@@ -33,6 +33,47 @@ const NvimReadBufferParams = Type.Object({
   ),
 });
 
+const NvimReadTabParams = Type.Object({
+  tab: Type.Number({ description: "Neovim tabpage id from the #tab reference" }),
+});
+
+type BufferSection = {
+  header: string;
+  body: string;
+  buffer: number;
+  path: string;
+  absPath: string;
+  total: number | undefined;
+};
+
+async function fetchBufferSection(
+  server: string,
+  buf: number,
+  start: number | undefined,
+  end: number | undefined,
+  signal?: AbortSignal,
+): Promise<BufferSection> {
+  const [name, totalStr] = await Promise.all([
+    remoteExpr(server, `bufname(${buf})`, signal),
+    remoteExpr(server, `len(getbufline(${buf}, 1, '$'))`, signal),
+  ]);
+  const parsed = Number.parseInt(totalStr.trim(), 10);
+  const total = Number.isFinite(parsed) ? parsed : undefined;
+  const absPath = name ? await remoteExpr(server, `fnamemodify(bufname(${buf}), ':p')`, signal) : "";
+  const whole = start === undefined;
+  const expr = whole
+    ? `join(getbufline(${buf}, 1, '$'), "\n")`
+    : `join(getbufline(${buf}, ${start}, ${end}), "\n")`;
+  const text = await remoteExpr(server, expr, signal);
+  const where = name || (absPath ? absPath : "(unnamed buffer)");
+  const label = whole ? `#buffer${buf}` : `#buffer${buf}:${start}-${end}`;
+  const header = whole
+    ? `${label} (${where}, ${total ?? "?"} lines):`
+    : `${label} (${where}, lines ${start}-${end}${total !== undefined ? ` of ${total}` : ""}):`;
+  const body = text === "" ? "(empty: buffer is empty or range is beyond EOF)" : text;
+  return { header, body, buffer: buf, path: name, absPath, total };
+}
+
 export default function (pi: ExtensionAPI) {
   // Single guard for the whole extension: outside a Neovim session
   // (:terminal sets NVIM; PI_NVIM_SERVER overrides) neither the tool nor
@@ -68,40 +109,91 @@ export default function (pi: ExtensionAPI) {
         const exists = await remoteExpr(server, `bufexists(${buf})`, signal);
         if (exists.trim() !== "1") return fail(`Buffer ${buf} does not exist.`);
 
-        const [name, totalStr] = await Promise.all([
-          remoteExpr(server, `bufname(${buf})`, signal),
-          remoteExpr(server, `len(getbufline(${buf}, 1, '$'))`, signal),
-        ]);
-        const total = Number.parseInt(totalStr.trim(), 10);
-        const absPath = name ? await remoteExpr(server, `fnamemodify(bufname(${buf}), ':p')`, signal) : "";
-
+        const section = await fetchBufferSection(server, buf, start, end, signal);
         const whole = start === undefined;
-        const expr = whole
-          ? `join(getbufline(${buf}, 1, '$'), "\n")`
-          : `join(getbufline(${buf}, ${start}, ${end}), "\n")`;
-        const text = await remoteExpr(server, expr, signal);
-
-        const where = name || (absPath ? absPath : "(unnamed buffer)");
-        const label = whole ? `#buffer${buf}` : `#buffer${buf}:${start}-${end}`;
-        const header = whole
-          ? `${label} (${where}, ${Number.isFinite(total) ? total : "?"} lines):`
-          : `${label} (${where}, lines ${start}-${end}${Number.isFinite(total) ? ` of ${total}` : ""}):`;
-        const body = text === "" ? "(empty: buffer is empty or range is beyond EOF)" : text;
 
         return {
-          content: [{ type: "text" as const, text: `${header}\n${body}` }],
+          content: [{ type: "text" as const, text: `${section.header}\n${section.body}` }],
           details: {
             buffer: buf,
-            path: name,
-            absPath,
+            path: section.path,
+            absPath: section.absPath,
             start_line: whole ? 1 : start,
-            end_line: whole ? (Number.isFinite(total) ? total : undefined) : end,
-            total_lines: Number.isFinite(total) ? total : undefined,
+            end_line: whole ? section.total : end,
+            total_lines: section.total,
           },
         };
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         return fail(`Failed to read buffer ${buf} via nvim --server: ${msg}`);
+      }
+    },
+  });
+
+  pi.registerTool({
+    name: "nvim_read_tab",
+    label: "Neovim tab",
+    description:
+      "Read every file buffer shown in a Neovim tabpage. Use when the user prompt contains a #tab{id} reference. Skips terminal, help, and unnamed buffers.",
+    promptSnippet: "nvim_read_tab: read all file buffers in a Neovim tab by tabpage id",
+    parameters: NvimReadTabParams,
+    async execute(_toolCallId, params, signal, _onUpdate, _ctx) {
+      const fail = (text: string) => ({
+        content: [{ type: "text" as const, text }],
+        details: {},
+        isError: true,
+      });
+
+      const tab = (params as { tab?: unknown }).tab;
+      if (!isPositiveInt(tab)) return fail(`Invalid tab id: ${String(tab)}`);
+
+      try {
+        const valid = await remoteExpr(server, `nvim_tabpage_is_valid(${tab})`, signal);
+        if (valid.trim() !== "1") return fail(`Tab ${tab} does not exist.`);
+
+        const winsRaw = await remoteExpr(
+          server,
+          `map(nvim_tabpage_list_wins(${tab}), 'nvim_win_get_buf(v:val)')`,
+          signal,
+        );
+        let wins: unknown;
+        try {
+          wins = JSON.parse(winsRaw);
+        } catch {
+          return fail(`Could not list windows of tab ${tab}.`);
+        }
+        if (!Array.isArray(wins)) return fail(`Could not list windows of tab ${tab}.`);
+
+        const seen = new Set<number>();
+        const sections: string[] = [];
+        const buffers: number[] = [];
+        for (const w of wins) {
+          if (typeof w !== "number" || !Number.isInteger(w)) continue;
+          const buf = w;
+          if (seen.has(buf)) continue;
+          seen.add(buf);
+          const [buftype, name] = await Promise.all([
+            remoteExpr(server, `getbufvar(${buf}, '&buftype')`, signal),
+            remoteExpr(server, `bufname(${buf})`, signal),
+          ]);
+          if (buftype !== "" || name === "") continue;
+          const exists = await remoteExpr(server, `bufexists(${buf})`, signal);
+          if (exists.trim() !== "1") continue;
+          const section = await fetchBufferSection(server, buf, undefined, undefined, signal);
+          sections.push(`${section.header}\n${section.body}`);
+          buffers.push(buf);
+        }
+
+        if (sections.length === 0) return fail(`Tab ${tab} has no file buffers.`);
+        return {
+          content: [
+            { type: "text" as const, text: `#tab${tab} (${buffers.length} buffers):\n\n${sections.join("\n\n")}` },
+          ],
+          details: { tab, buffers },
+        };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        return fail(`Failed to read tab ${tab} via nvim --server: ${msg}`);
       }
     },
   });
@@ -113,8 +205,8 @@ export default function (pi: ExtensionAPI) {
       nvim_session: [
         "Running inside the Neovim integrated terminal.",
         `Neovim server: ${server}`,
-        "Buffer references look like #buffer42 (whole buffer), #buffer42:10 (single line), or #buffer42:10-20 (line range, 1-indexed, inclusive). The ,r keybind copies such a reference to the clipboard.",
-        "When the prompt contains a #buffer reference, call the nvim_read_buffer tool with the parsed buffer number and line range. Never guess buffer contents.",
+        "Buffer references look like #buffer42 (whole buffer), #buffer42:10 (single line), or #buffer42:10-20 (line range, 1-indexed, inclusive). #tab7 means every file buffer shown in tab 7. The ,r keybind copies a #buffer reference to the clipboard; the agent keys add #buffer or #tab references to the prompt.",
+        "When the prompt contains a #buffer reference, call the nvim_read_buffer tool with the parsed buffer number and line range. When it contains a #tab reference, call the nvim_read_tab tool with the tabpage id. Never guess buffer contents.",
         "Prefer the tool result over the file on disk; the buffer may have unsaved changes. Use the path from the tool result with read/edit only for wider context.",
       ].join("\n"),
     };

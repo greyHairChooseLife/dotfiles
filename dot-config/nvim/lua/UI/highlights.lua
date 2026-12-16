@@ -160,7 +160,6 @@ local template = [[
   highlight RenderMarkdownCode guibg=$bg_code guifg=NONE
   highlight RenderMarkdownCodeInline guibg=$bg_code guifg=NONE
   highlight RenderMarkdownCodeNofile guibg=$bg_code guifg=NONE
-  highlight RenderMarkdownCodeCodeCompanion guibg=$bg_panel guifg=NONE
   highlight RenderMarkdownDash guifg=$fg_markup
   highlight RenderMarkdownQuote guifg=$fg_markup
   highlight RenderMarkdownBullet guifg=$teal gui=bold
@@ -375,20 +374,6 @@ local template = [[
   highlight TermWinBarName guibg=$green guifg=$fg_on_chip gui=bold
 
 
-  " MEMO:: CodeCompanion
-  highlight CodeCompanionMeHeader guibg=$bg_cc_me guifg=$fg_on_chip
-  highlight CodeCompanionCopilotHeader guibg=$bg_cc_copilot guifg=$fg_soft
-  highlight CodeCompanionNormal guibg=$bg_note guifg=NONE
-  highlight CodeCompanionSignColumn guibg=$bg_note  guifg=NONE
-  highlight CodeCompanionEOB  guibg=NONE guifg=$bg_note
-  highlight CodeCompanionFolded guibg=$bg_note guifg=$fg_muted gui=italic
-  highlight CodeCompanionH1Bg guibg=$bg_note guifg=$fg_markup gui=italic,bold
-  highlight CodeCompanionH2Bg guibg=$bg_note guifg=$yellow_hi gui=bold,italic
-  highlight CodeCompanionH3Bg guibg=$bg_note guifg=$blue gui=bold
-  highlight CodeCompanionH4Bg guibg=$bg_note guifg=$tan gui=bold
-  highlight CodeCompanionH5Bg guibg=$bg_note guifg=$fg_muted gui=bold
-  highlight CodeCompanionH6Bg guibg=$bg_note guifg=$lavender gui=bold
-  highlight CodeCompanionDiffBanner guibg=$bg_panel guifg=$violet gui=italic
 
   " MEMO:: Snacks
   highlight SnacksPickerInputTitle guibg=$bg_panel guifg=$sage

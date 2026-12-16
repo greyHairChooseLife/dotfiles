@@ -27,7 +27,6 @@ vim.api.nvim_create_autocmd("CmdlineLeave", {
             vim.defer_fn(function()
                 if vim.bo.filetype == "noice" then
                     local setOpt = g_utils.setOpt
-                    setOpt("winhighlight", "Normal:CodeCompanionNormal,EndOfBuffer:CodeCompanionEOB")
                     setOpt("number", true)
                     setOpt("relativenumber", true)
                     setOpt("signcolumn", "no")

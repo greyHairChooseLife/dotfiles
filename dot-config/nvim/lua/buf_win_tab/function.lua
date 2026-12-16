@@ -438,7 +438,7 @@ function M.gq(bufnr, winid)
         return vim.notify("Unsaved changes: use gQ to discard, ge/gE to save", vim.log.levels.WARN, { render = "minimal" })
     end
 
-    local excluded_filetypes = { "help", "gitcommit", "NvimTree", "codecompanion" }
+    local excluded_filetypes = { "help", "gitcommit", "NvimTree" }
     local excluded_buftypes = { "nofile" }
 
     local is_buflisted = vim.bo[bufnr].buflisted

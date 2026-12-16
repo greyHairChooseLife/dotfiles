@@ -35,8 +35,6 @@ local dark = {
     bg_tab = "#4e4451",
     bg_bar = "#24283b",
     bg_chip_pale = "#ffffff",
-    bg_cc_me = "#1e5631",
-    bg_cc_copilot = "#181d5f",
     bg_result = "#3a0ff9",
 
     -- diffs
@@ -163,8 +161,6 @@ local light_overrides = {
     bg_tab = "#dde1e8",
     bg_bar = "#e9edf2",
     bg_chip_pale = "#e1e4ea",
-    bg_cc_me = "#2f7d4f",
-    bg_cc_copilot = "#e0e4f7",
     bg_result = "#5b46f5",
 
     -- diffs

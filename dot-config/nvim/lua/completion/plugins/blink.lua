@@ -114,7 +114,7 @@ return {
                 -- auto_show = false,
                 auto_show = function()
                     local ft = vim.bo.filetype
-                    return (ft == "codecompanion" or ft == "markdown" or ft == "vimwiki") and true or false
+                    return (ft == "markdown" or ft == "vimwiki") and true or false
                 end,
                 -- min_width = 15,
                 max_height = 7,
@@ -275,7 +275,7 @@ return {
                         -- or (RECOMMENDED) filter to only "normal" buffers
                         get_bufnrs = function()
                             return vim.tbl_filter(
-                                function(bufnr) return vim.bo[bufnr].buftype == "" or vim.bo[bufnr].filetype == "codecompanion" end,
+                                function(bufnr) return vim.bo[bufnr].buftype == "" end,
                                 vim.api.nvim_list_bufs()
                             )
                         end,
@@ -338,8 +338,6 @@ return {
                 },
             },
             per_filetype = {
-                -- DEPRECATED:: 2025-05-21 codecompanion works out of box
-                codecompanion = { "codecompanion", "dictionary" },
                 -- gitcommit = { "dictionary" }, // wtf, why not?
 
                 -- add `dadbod` source for sql files

@@ -17,99 +17,59 @@ end, opt)
 -- MEMO:: TTS
 map("v", ",v", "<cmd>TTS<CR>", opt)
 
--- MEMO:: CodeCompanion
-local cdc_func = require("AI.codecompanion.utils.general")
-local predefined = {
-    explain = "/explain",
-    fix = "/fix",
-    lsp = "/lsp",
-    code_workflow = "/cw",
-    review_commit = "/review_commit",
-    generate_commit_msg = "/generate_commit_msg",
-    simplify_paragraph = "/simplify_paragraph",
-}
-local chat = {
-    -- improve_readability
-    ir = "Review the following code with a strong focus on readability. Suggest improvements to naming, structure, and clarity. If anything is hard to follow, ambiguous, or could be simplified, highlight it and propose cleaner alternatives. Prioritize clean, intuitive, and self-explanatory code.",
-}
-local inline = {
-    better_naming = "Improve this codeblocks by renaming unclear variables and parameters to something more descriptive, based on what they represent or do.",
-    docstring = "Please add documentation comments to the selected code, in Korean",
-}
-
----@param mode "pre"|"inline"|"chat"
----@param prompt string
-local gen_command = function(mode, prompt)
-    local command_by_mode = ""
-    if mode == "pre" or mode == "inline" then
-        command_by_mode = "CodeCompanion"
-    elseif mode == "chat" then
-        command_by_mode = "CodeCompanionChat"
-    end
-
-    return string.format("<cmd>%s %s<CR>", command_by_mode, prompt)
-end
-
+-- MEMO:: pi agent in internal terminal
 wk_map({
-    ["<leader>c"] = {
-        group = "  CodeCompanion",
-        order = { "c", "h", "t", "f", "a", "A", "e", "C" },
-        -- ["i"] = { cdc_func.inspect, desc = "inspect New", mode = { "n" } },
-        -- ["u"] = { cdc_func.test, desc = "test", mode = { "n", "v" } },
-        ["c"] = { cdc_func.create_new, desc = "create new", mode = { "n", "v" } },
-        ["h"] = { "<cmd>CodeCompanionHistory<CR>", desc = "history", mode = { "n" } },
-        ["t"] = { cdc_func.toggle_last_chat, desc = "toggle", mode = { "n", "v" } },
+    ["<leader>a"] = {
+        group = "  Agent",
+        order = { "t", "f", "a", "A", "T", "r" },
+        ["t"] = {
+            function()
+                if vim.fn.mode() == "n" then
+                    AgentToggle()
+                else
+                    AgentAdd({ selected = true })
+                    AgentToggle()
+                end
+            end,
+            desc = "toggle",
+            mode = { "n", "v" },
+        },
         ["f"] = {
             function()
-                local mode = vim.fn.mode()
-                if mode == "n" then
-                    cdc_func.focus_last_chat()
+                if vim.fn.mode() == "n" then
+                    AgentFocus()
                 else
-                    cdc_func.create_new() -- 새로운 채팅에서 visual 레퍼런스 가지고 시작
-                    -- cdc_func.add_buffer_reference() -- 마지막 채팅에서 visual 레퍼런스 가지고 시작
+                    AgentAdd({ selected = true })
+                    AgentFocus()
                 end
             end,
             desc = "focus",
             mode = { "n", "v" },
         },
-        ["a"] = { cdc_func.add_buffer_reference, desc = "add buffer reference", mode = { "n", "v" } },
-        ["A"] = { cdc_func.add_tab_buffers_reference, desc = "add All buffers in Tab reference", mode = { "n", "v" } },
-        -- ["C"] = { gen_command("pre", predefined.generate_commit_msg), desc = "generate commitm msg", mode = { "n" } },
-        ["C"] = {
+        ["a"] = {
             function()
-                local _result = vim.fn.system("git diff --cached --quiet")
-                if vim.v.shell_error == 0 then
-                    vim.notify("Nothing staged. Add files to git stage first.", vim.log.levels.WARN)
-                    return
+                if vim.fn.mode() == "n" then
+                    AgentAdd()
+                else
+                    AgentAdd({ selected = true })
                 end
-                vim.cmd("CodeCompanion " .. predefined.generate_commit_msg)
             end,
-            desc = "generate commit msg",
-            mode = { "n" },
+            desc = "add buffer reference",
+            mode = { "n", "v" },
         },
+        ["A"] = { function() AgentAddTab() end, desc = "add tab buffers reference", mode = "n" },
+        ["T"] = {
+            function()
+                require("buf_win_tab.modules.select_tab").selectTab(function(idx)
+                    if not idx then return end
+                    local pages = vim.api.nvim_list_tabpages()
+                    if pages[idx] then AgentAddTab(pages[idx]) end
+                end)
+            end,
+            desc = "add picked tab buffers reference",
+            mode = "n",
+        },
+        ["r"] = { function() AgentRun() end, desc = "run with registered prompt", mode = "v" },
     },
 })
 
-wk_map({
-    ["<leader>ce"] = {
-        group = "Prefill",
-        order = { "d", "e", "l", "f", "g", "n", "r", "s", "R" },
-        ["e"] = { gen_command("pre", predefined.explain), desc = "explain", mode = { "v" } },
-        ["l"] = { gen_command("pre", predefined.lsp), desc = "lsp", mode = { "v" } },
-        ["f"] = { gen_command("pre", predefined.fix), desc = "fix", mode = { "v" } },
-        ["g"] = { gen_command("pre", predefined.code_workflow), desc = "  generate code", mode = { "n" } },
-        ["R"] = {
-            gen_command("pre", predefined.review_commit),
-            desc = "Review commit: HEAD or CommitHash",
-            mode = { "n", "v" },
-        },
-        ["s"] = {
-            gen_command("pre", predefined.simplify_paragraph),
-            desc = "simplify paragraph",
-            mode = { "v" },
-        },
-        ["n"] = { gen_command("inline", inline.better_naming), desc = "󰊈 better naming", mode = { "v" } },
-        ["d"] = { gen_command("inline", inline.docstring), desc = "󰊈 docstring", mode = { "v" } },
-        ["r"] = { gen_command("chat", chat.ir), desc = "improve readability", mode = { "v" } },
-    },
-})

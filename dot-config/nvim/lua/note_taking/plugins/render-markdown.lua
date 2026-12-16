@@ -4,7 +4,7 @@ return {
     -- commit = "5cec1bb5fb11079a88fd5b3abd9c94867aec5945",
     -- event = "BufEnter *.md",
     dependencies = { "nvim-treesitter/nvim-treesitter", "nvim-tree/nvim-web-devicons" }, -- if you prefer nvim-web-devicons
-    ft = { "markdown", "vimwiki", "gitcommit", "codecompanion" },
+    ft = { "markdown", "vimwiki", "gitcommit" },
     ---@module 'render-markdown'
     ---@type render.md.UserConfig
     opts = {
@@ -13,7 +13,6 @@ return {
             "markdown",
             "vimwiki",
             "gitcommit",
-            "codecompanion",
         },
         ignore = function() return false end,
         max_file_size = 1.5,
@@ -521,83 +520,6 @@ return {
                     },
                 },
             },
-            filetype = {
-                codecompanion = {
-                    heading = {
-                        width = { "full", "full", "full" },
-                        left_margin = { 0, 0, 0, 0 },
-                        left_pad = { 0, 0, 0, 0 },
-                        right_pad = { 0, 0, 0, 0 },
-                        min_width = { 0, 0, 0, 0 },
-                        border = { false, false, true },
-                        border_virtual = false,
-                        border_prefix = false,
-                        above = "", -- ▂
-                        -- Used below heading for border
-                        below = " ", -- ▔▀
-                        backgrounds = {
-                            "CodeCompanionH1Bg",
-                            "CodeCompanionH2Bg",
-                            "CodeCompanionH3Bg",
-                            "CodeCompanionH4Bg",
-                            "CodeCompanionH5Bg",
-                            "CodeCompanionH6Bg",
-                        },
-
-                        icons = function(ctx)
-                            local sections = ctx.sections
-                            table.remove(sections, 1)
-                            if #sections > 0 then
-                                -- if #sections == 1 then
-                                -- 	return "󰯆 󰯆 󰯆  DO NOT use this header. (msg under this wouldn't send to LLM.) 󰯆 󰯆 󰯆                             "
-                                -- end
-                                if #sections == 1 then return " ▂▂▂▂   " end
-                                if #sections == 2 then return "   ▂▂▂▂▂▂   " end
-                                if #sections == 3 then return "     ▂▂▂▂▂▂   " end
-                                if #sections == 4 then return "       ▂▂▂▂▂▂   " end
-                                return table.concat(sections, ".")
-                            end
-                        end,
-                        custom = {
-                            Me = {
-                                pattern = " 󰟷",
-                                icon = "", -- Example icon
-                                background = "CodeCompanionMeHeader",
-                                -- foreground = "RenderMarkdownH1",
-                            },
-                            Copilot = {
-                                pattern = "󱞩  ",
-                                icon = "", -- Example icon
-                                background = "CodeCompanionCopilotHeader",
-                            },
-                        },
-                    },
-                    sign = { enabled = false },
-                    code = {
-                        style = "full",
-                        position = "right",
-                        language_name = true,
-                        language_pad = 0,
-                        left_pad = 2,
-                        -- Amount of padding to add to the right of code blocks when width is 'block'
-                        right_pad = 0,
-                        left_margin = 0,
-                        -- min_width = 100,
-                        width = "full",
-                        border = "thick",
-                        highlight = "RenderMarkdownCodeCodeCompanion",
-                        highlight_border = "RenderMarkdownCodeCodeCompanion",
-                    },
-                    quote = {
-                        repeat_linebreak = true,
-                    },
-                    indent = { enabled = false },
-                },
-            },
-            -- https://github.com/MeanderingProgrammer/render-markdown.nvim/discussions/285
-            -- https://github.com/MeanderingProgrammer/render-markdown.nvim/commit/873bdee
-            -- floating window에서의 기능 여부
-            -- buflisted = { [false] = { enabled = vim.bo.filetype == "codecompanion" and false or true } },
         },
         custom_handlers = {
             -- Mapping from treesitter language to user defined handlers

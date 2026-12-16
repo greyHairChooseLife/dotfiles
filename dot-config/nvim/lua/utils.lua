@@ -704,7 +704,6 @@ end
 M.copy_paths_in_tab = function(mode)
     local excluded_filetypes = {
         NvimTree = true,
-        codecompanion = true,
     }
     local wins = vim.api.nvim_tabpage_list_wins(0)
     local seen = {}

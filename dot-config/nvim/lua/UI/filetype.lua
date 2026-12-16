@@ -89,12 +89,3 @@ vim.api.nvim_create_autocmd("FileType", {
     end,
 })
 
-vim.api.nvim_create_autocmd("FileType", {
-    pattern = "codecompanion",
-    callback = function()
-        setOpt(
-            "winhighlight",
-            "Normal:CodeCompanionNormal," .. "SignColumn:CodeCompanionSignColumn," .. "EndOfBuffer:CodeCompanionEOB," .. "Folded:CodeCompanionFolded"
-        )
-    end,
-})

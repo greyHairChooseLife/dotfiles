@@ -1,5 +1,4 @@
 local session_file_dir = vim.fn.stdpath("data") .. "/sessions/"
-local was_codecompanion_visible = false
 
 local function save_tab_names()
     local tab_names = {}
@@ -26,7 +25,7 @@ return {
     cmd = { "AutoSession" },
     opts = {
         log_level = "error",
-        bypass_save_filetypes = { "alpha", "codecompanion" }, -- not working
+        bypass_save_filetypes = { "alpha" }, -- not working
         auto_session_suppress_dirs = { "~/", "~/test", "~/Downloads", "/*" },
         session_lens = {
             picker = "snacks",
@@ -43,15 +42,7 @@ return {
             path_dispaly = { "tail" },
         },
         auto_save_enabled = false,
-        -- ignore_filetypes_on_save = { "checkhealth", "codecompanion" }, -- codecompanion은 내 방식이 더 낫다, 지금은
         pre_save_cmds = {
-            function()
-                local cdc = require("codecompanion")
-                if cdc.last_chat() and cdc.last_chat().ui:is_visible() then
-                    cdc.toggle()
-                    was_codecompanion_visible = true
-                end
-            end,
         },
         post_save_cmds = {
             function()
@@ -65,10 +56,6 @@ return {
                         file:close()
                     end
                 end
-            end,
-            function()
-                local cdc = require("codecompanion")
-                if was_codecompanion_visible then cdc.toggle() end
             end,
         },
         post_restore_cmds = {
