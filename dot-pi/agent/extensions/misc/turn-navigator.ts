@@ -3,10 +3,10 @@
  *
  * Navigate between user messages (conversation turns) with keyboard shortcuts:
  *   alt+k  — Focus previous turn (copy full query to clipboard)
- *   alt+j  — Focus next turn (copy full query to clipboard)
+ *   alt+j  — Focus next turn, or the latest turn when nothing is focused
  *
  * Shows the focused message preview in the footer (clears after 2s).
- * Disappears when at the latest turn.
+ * Stops at the latest turn instead of clearing the selection.
  */
 
 import { copyToClipboard } from "@earendil-works/pi-coding-agent";
@@ -57,14 +57,12 @@ const STATUS_ID = "turn-nav";
 
 export default function (pi: ExtensionAPI) {
   let userMessages: UserMessageInfo[] = [];
-  let currentIndex = -1; // -1 = at latest turn (unfocused)
+  let currentIndex = -1; // -1 = nothing focused yet
   let statusTimer: ReturnType<typeof setTimeout> | undefined;
 
   function rebuild(ctx: ExtensionContext): void {
     userMessages = collectUserMessages(ctx);
     if (currentIndex >= userMessages.length) {
-      currentIndex = userMessages.length - 1;
-    } else if (currentIndex < 0 && userMessages.length > 0) {
       currentIndex = userMessages.length - 1;
     }
   }
@@ -94,29 +92,11 @@ export default function (pi: ExtensionAPI) {
     rebuild(ctx);
     if (userMessages.length === 0) return;
 
+    const latestIndex = userMessages.length - 1;
     if (currentIndex < 0) {
-      if (direction === -1) {
-        currentIndex = userMessages.length - 2;
-        if (currentIndex < 0) {
-          currentIndex = 0;
-          return;
-        }
-      } else {
-        return;
-      }
+      currentIndex = direction === 1 ? latestIndex : Math.max(0, latestIndex - 1);
     } else {
-      currentIndex += direction;
-    }
-
-    if (currentIndex < 0) {
-      currentIndex = 0;
-      return;
-    }
-    if (currentIndex >= userMessages.length) {
-      // back to latest → clear
-      currentIndex = userMessages.length - 1;
-      clearStatus(ctx);
-      return;
+      currentIndex = Math.max(0, Math.min(latestIndex, currentIndex + direction));
     }
 
     const turn = userMessages[currentIndex];
@@ -129,7 +109,10 @@ export default function (pi: ExtensionAPI) {
 
   // ---------- events ----------
 
-  pi.on("session_start", async (_event, ctx) => rebuild(ctx));
+  pi.on("session_start", async (_event, ctx) => {
+    currentIndex = -1;
+    rebuild(ctx);
+  });
   pi.on("turn_end", async (_event, ctx) => rebuild(ctx));
   pi.on("session_shutdown", async (_event, ctx) => clearStatus(ctx));
 
