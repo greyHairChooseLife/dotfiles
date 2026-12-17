@@ -630,8 +630,8 @@ local function call_tree_peek(picker)
     local cur = picker:current()
     if not cur then return end
     local raw = cur.item or {}
-    local uri = raw.uri or (cur._def_file and vim.uri_from_fname(cur._def_file))
-    local range = raw.selectionRange or raw.range
+    local uri = raw.uri or (cur.loc and cur.loc.uri) or (cur._def_file and vim.uri_from_fname(cur._def_file))
+    local range = raw.selectionRange or raw.range or (cur.loc and cur.loc.range)
     if not uri or not range then
         vim.notify("정의 위치 없음", vim.log.levels.WARN)
         return
@@ -644,20 +644,19 @@ local function call_tree_peek(picker)
         layout = layout or {}
         layout.fullscreen = true
     end
+    -- layout:hide()가 부모 리스트 커서를 첫 행으로 되돌리므로 복귀 시 복원한다.
+    local saved_cursor, saved_top = picker.list.cursor, picker.list.top
     picker.layout:hide()
     vim.schedule(function()
         local actions = {
             quit_and_resume_parent = function(child)
                 child:close()
-                -- child layout cleanup이 끝난 뒤 복귀해야 포커스가 빠지지 않는다.
-                vim.schedule(function()
-                    vim.schedule(function()
-                        if picker and not picker.closed then
-                            picker.layout:unhide()
-                            picker:focus()
-                        end
-                    end)
-                end)
+                -- 이중 schedule 구간에 키 입력이 들어가면 유실되므로 즉시 복귀한다.
+                if picker and not picker.closed then
+                    picker.layout:unhide()
+                    picker.list:view(saved_cursor, saved_top)
+                    picker:focus()
+                end
             end,
         }
         local input_keys = {
@@ -771,9 +770,27 @@ local picker_item_to_root = function(picker_item)
         _ctor_class = raw._ctor_class or picker_item._ctor_class,
     }
 end
+-- 전환/재검색 사이에 펼침 상태를 유지하기 위한 안정 키.
+local function tree_item_key(item)
+    if not item then return nil end
+    local raw = item.item or {}
+    local uri = raw.uri or (item.loc and item.loc.uri) or (item._def_file and vim.uri_from_fname(item._def_file)) or ""
+    local range = raw.selectionRange or raw.range or (item.loc and item.loc.range)
+    local s = range and range.start or { line = -1, character = -1 }
+    return uri .. ":" .. s.line .. ":" .. s.character .. ":" .. (raw.name or item.name or "")
+end
+local function reset_match_state(items)
+    for _, it in ipairs(items) do
+        it.match_tick = nil
+        it.match_topk = nil
+    end
+end
 local call_tree_finder = function(incoming)
     return function(finder_opts, ctx)
         local picker = ctx and ctx.picker
+        if picker and not picker._call_tree_expanded then
+            picker._call_tree_expanded = picker.opts._call_tree_expanded or {}
+        end
         local depth = finder_opts.depth or 5
         -- 캐시된 full items에서 접기(max_depth)/다중 호출 지점 펼치기만 다시 계산.
         -- LSP 재조회는 첫 열림 때 한 번만 한다.
@@ -795,7 +812,7 @@ local call_tree_finder = function(incoming)
                 if (not maxd) or d <= maxd then
                     if maxd and d == maxd and (it._desc or 0) > 0 then it._collapsed = it._desc end
                     push(it)
-                    if expanded[it] and it._sites and #it._sites > 1 then
+                    if expanded[tree_item_key(it)] and it._sites and #it._sites > 1 then
                         -- 첫 사이트는 부모 행이 대표하므로 제외하고 #2..#N만 자식으로.
                         for i = 2, #it._sites do
                             local site = it._sites[i]
@@ -818,6 +835,9 @@ local call_tree_finder = function(incoming)
                     end
                 end
             end
+            -- 디스플레이 캐시 재사용 시 matcher tick이 같으면 항목이 스킵되어
+            -- 필터 활성 refind가 빈 목록이 되므로 매번 재평가되게 한다.
+            reset_match_state(out)
             return out
         end
         if picker and picker._call_tree_full then
@@ -852,7 +872,14 @@ local call_tree_finder = function(incoming)
         else
             local params = vim.lsp.util.make_position_params(win, client.offset_encoding)
             local prep = client:request_sync("textDocument/prepareCallHierarchy", params, 5000, buf)
-            if not (prep and prep.result and #prep.result > 0) then return {} end
+            if not prep then
+                vim.notify("call tree: prepareCallHierarchy 요청 실패", vim.log.levels.WARN)
+                return {}
+            end
+            if not (prep.result and #prep.result > 0) then
+                vim.notify("call tree: 현재 위치에서 호출 계층 심볼 없음", vim.log.levels.INFO)
+                return {}
+            end
             starter = prep.result
         end
         local method = incoming and "callHierarchy/incomingCalls" or "callHierarchy/outgoingCalls"
@@ -1161,7 +1188,9 @@ local call_tree_pick = function(incoming, opts)
     end
     local actions = {
         tree_reroot = function(picker)
-            local root = picker_item_to_root(picker:current())
+            local cur = picker:current()
+            if cur and cur._site_row then cur = cur.parent end
+            local root = picker_item_to_root(cur)
             if not root then
                 vim.notify("리루트할 항목 없음", vim.log.levels.WARN)
                 return
@@ -1178,9 +1207,11 @@ local call_tree_pick = function(incoming, opts)
             end
             local nxt_incoming = not incoming
             local maxd = picker.opts._call_tree_max_depth
+            local pattern = picker.input and picker.input.filter and picker.input.filter.pattern or ""
+            local expanded = picker._call_tree_expanded
             picker:close()
             vim.schedule(function()
-                local o = { depth = depth, root = root, max_depth = maxd }
+                local o = { depth = depth, root = root, max_depth = maxd, pattern = pattern, _call_tree_expanded = expanded }
                 if nxt_incoming then
                     M.incoming_tree(o)
                 else
@@ -1190,13 +1221,23 @@ local call_tree_pick = function(incoming, opts)
         end,
         tree_toggle_sites = function(picker)
             local cur = picker:current()
-            if not cur or not cur._sites or #cur._sites <= 1 then
+            if not cur then return end
+            local target, collapse_only = cur, false
+            if cur._site_row then
+                target, collapse_only = cur.parent, true
+            end
+            if not target or not target._sites or #target._sites <= 1 then
                 vim.notify("다중 호출 지점 없음", vim.log.levels.INFO)
                 return
             end
             picker._call_tree_expanded = picker._call_tree_expanded or {}
-            picker._call_tree_expanded[cur] = not picker._call_tree_expanded[cur] or nil
-            refind(picker, cur)
+            local key = tree_item_key(target)
+            if collapse_only then
+                picker._call_tree_expanded[key] = nil
+            else
+                picker._call_tree_expanded[key] = not picker._call_tree_expanded[key] or nil
+            end
+            refind(picker, target)
         end,
         tree_depth_reset = function(picker)
             picker.opts._call_tree_max_depth = nil
@@ -1268,7 +1309,9 @@ local call_tree_pick = function(incoming, opts)
         title = base_title .. " · lv." .. math.min(opts.max_depth or depth, depth),
         depth = depth,
         root = opts.root,
+        pattern = opts.pattern,
         _call_tree_max_depth = opts.max_depth,
+        _call_tree_expanded = opts._call_tree_expanded,
         actions = actions,
         win = {
             input = { keys = input_keys },
@@ -1290,6 +1333,9 @@ end
 local type_hierarchy_finder = function(super)
     return function(finder_opts, ctx)
         local picker = ctx and ctx.picker
+        if picker and not picker._call_tree_expanded then
+            picker._call_tree_expanded = picker.opts._call_tree_expanded or {}
+        end
         local depth = finder_opts.depth or 5
         local lsp_source = require("snacks.picker.source.lsp")
         local client
@@ -1319,7 +1365,7 @@ local type_hierarchy_finder = function(super)
                     push(it)
                     if it._members and #it._members > 0 then
                         local can_show = (not maxd) or d < maxd
-                        local is_exp = can_show and expanded[it] and true or false
+                        local is_exp = can_show and expanded[tree_item_key(it)] and true or false
                         it._member_expanded = is_exp or nil
                         if is_exp then
                             for i, m in ipairs(it._members) do
@@ -1350,6 +1396,7 @@ local type_hierarchy_finder = function(super)
                     end
                 end
             end
+            reset_match_state(out)
             return out
         end
         if picker and picker._call_tree_full then
@@ -1393,7 +1440,14 @@ local type_hierarchy_finder = function(super)
         else
             local params = vim.lsp.util.make_position_params(win, client.offset_encoding)
             local prep = client:request_sync("textDocument/prepareTypeHierarchy", params, 5000, buf)
-            if not (prep and prep.result and #prep.result > 0) then return {} end
+            if not prep then
+                vim.notify("type tree: prepareTypeHierarchy 요청 실패", vim.log.levels.WARN)
+                return {}
+            end
+            if not (prep.result and #prep.result > 0) then
+                vim.notify("type tree: 현재 위치에서 타입 심볼 없음", vim.log.levels.INFO)
+                return {}
+            end
             starter = prep.result
         end
         local req_cache = {}
@@ -1724,8 +1778,14 @@ local type_tree_pick = function(super, opts)
                 vim.notify("멤버 없음", vim.log.levels.INFO)
                 return
             end
+            local maxd = picker.opts._call_tree_max_depth
+            if maxd and (owner._call_depth or 1) >= maxd then
+                vim.notify("깊이 제한으로 멤버가 숨겨져 있음", vim.log.levels.INFO)
+                return
+            end
             picker._call_tree_expanded = picker._call_tree_expanded or {}
-            picker._call_tree_expanded[owner] = not picker._call_tree_expanded[owner] or nil
+            local key = tree_item_key(owner)
+            picker._call_tree_expanded[key] = not picker._call_tree_expanded[key] or nil
             local fallback
             if cur._member_row then
                 fallback = function(it) return it == owner end
@@ -1740,9 +1800,11 @@ local type_tree_pick = function(super, opts)
             end
             local nxt_super = not super
             local maxd = picker.opts._call_tree_max_depth
+            local pattern = picker.input and picker.input.filter and picker.input.filter.pattern or ""
+            local expanded = picker._call_tree_expanded
             picker:close()
             vim.schedule(function()
-                local o = { depth = depth, root = root, max_depth = maxd }
+                local o = { depth = depth, root = root, max_depth = maxd, pattern = pattern, _call_tree_expanded = expanded }
                 if nxt_super then
                     M.supertypes_tree(o)
                 else
@@ -1818,7 +1880,9 @@ local type_tree_pick = function(super, opts)
         title = base_title .. " · lv." .. math.min(opts.max_depth or depth, depth),
         depth = depth,
         root = opts.root,
+        pattern = opts.pattern,
         _call_tree_max_depth = opts.max_depth,
+        _call_tree_expanded = opts._call_tree_expanded,
         actions = actions,
         win = {
             input = { keys = input_keys },
