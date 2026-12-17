@@ -702,7 +702,7 @@ local function call_tree_format(incoming)
             return ret
         end
         if item._call_root then
-            ret[#ret + 1] = { incoming and "↑ " or "↓ ", "CallTreePath" }
+            ret[#ret + 1] = { incoming and " " or " ", "CallTreeDirection" }
         end
         local kind = item.lsp_kind or item.kind or "Unknown"
         if item._ctor_class then kind = "Class" end
@@ -746,7 +746,7 @@ local call_tree_finder = function(incoming)
         -- 캐시된 full items에서 접기(max_depth)/다중 호출 지점 펼치기만 다시 계산.
         -- LSP 재조회는 첫 열림 때 한 번만 한다.
         local function display(full)
-            local maxd = picker and picker._call_tree_max_depth or nil
+            local maxd = picker and picker.opts._call_tree_max_depth or nil
             local expanded = picker and picker._call_tree_expanded or {}
             local out = {}
             -- 표시 순서 보존용: matcher keep_parents가 순서를 깨면 on_done에서
@@ -1065,6 +1065,7 @@ local call_tree_finder = function(incoming)
                 picker.list:update({ force = true })
             end
             picker._call_tree_full = items
+            picker._call_tree_root = items[1] and picker_item_to_root(items[1]) or nil
         end
         return display(items)
     end
@@ -1074,17 +1075,18 @@ local call_tree_pick = function(incoming, opts)
     -- count는 키맵 실행 시점에 전달 (모듈 안에서 vim.v.count를 직접 읽으면
     -- headless 등 비인터랙티브 호출에서 엉뚱한 값이 잡힘). 없으면 5.
     local depth = opts.depth or 5
-    local reopen = function(root)
+    local reopen = function(root, maxd)
+        local o = { depth = depth, root = root, max_depth = maxd }
         if incoming then
-            M.incoming_tree({ depth = depth, root = root })
+            M.incoming_tree(o)
         else
-            M.outgoing_tree({ depth = depth, root = root })
+            M.outgoing_tree(o)
         end
     end
-    local base_title = (incoming and "Callers" or "Callees") .. " Tree (depth " .. depth .. ")"
+    local base_title = (incoming and "Callers" or "Callees") .. " Tree"
     local function set_title(picker)
-        local maxd = picker._call_tree_max_depth
-        picker.title = base_title .. (maxd and (" ≤" .. maxd) or "")
+        local cur = picker.opts._call_tree_max_depth or depth
+        picker.title = base_title .. " · lv." .. math.min(cur, depth)
         picker:update_titles()
     end
     -- 다시 찾은 뒤 같은 item을 찾아 커서를 되돌린다 (같은 항목 위에 유지).
@@ -1114,9 +1116,27 @@ local call_tree_pick = function(incoming, opts)
                 return
             end
             picker:close()
-            vim.schedule(function() reopen(root) end)
+            vim.schedule(function() reopen(root, picker.opts._call_tree_max_depth) end)
         end,
         tree_peek_def = function(picker) call_tree_peek(picker) end,
+        tree_switch = function(picker)
+            local root = picker._call_tree_root
+            if not root then
+                vim.notify("전환할 root 없음", vim.log.levels.WARN)
+                return
+            end
+            local nxt_incoming = not incoming
+            local maxd = picker.opts._call_tree_max_depth
+            picker:close()
+            vim.schedule(function()
+                local o = { depth = depth, root = root, max_depth = maxd }
+                if nxt_incoming then
+                    M.incoming_tree(o)
+                else
+                    M.outgoing_tree(o)
+                end
+            end)
+        end,
         tree_toggle_sites = function(picker)
             local cur = picker:current()
             if not cur or not cur._sites or #cur._sites <= 1 then
@@ -1128,7 +1148,25 @@ local call_tree_pick = function(incoming, opts)
             refind(picker, cur)
         end,
         tree_depth_reset = function(picker)
-            picker._call_tree_max_depth = nil
+            picker.opts._call_tree_max_depth = nil
+            set_title(picker)
+            refind(picker)
+        end,
+        tree_depth_less = function(picker)
+            local cur = picker.opts._call_tree_max_depth or depth
+            local nxt = math.max(1, cur - 1)
+            picker.opts._call_tree_max_depth = nxt < depth and nxt or nil
+            set_title(picker)
+            refind(picker)
+        end,
+        tree_depth_more = function(picker)
+            local cur = picker.opts._call_tree_max_depth or depth
+            local nxt = math.min(depth, cur + 1)
+            if nxt >= depth then
+                picker.opts._call_tree_max_depth = nil
+            else
+                picker.opts._call_tree_max_depth = nxt
+            end
             set_title(picker)
             refind(picker)
         end,
@@ -1137,16 +1175,32 @@ local call_tree_pick = function(incoming, opts)
         ["r"] = { "tree_reroot", desc = "이 항목을 root로" },
         ["d"] = { "tree_peek_def", desc = "정의 peek" },
         ["e"] = { "tree_toggle_sites", desc = "호출 지점 펼치기/접기" },
+        ["<A-t>"] = { "tree_switch", desc = "callers/callees 전환" },
         ["<A-0>"] = { "tree_depth_reset", desc = "접기 해제" },
+        ["<A-h>"] = { "tree_depth_less", desc = "깊이 한 단계 줄이기" },
+        ["<A-l>"] = { "tree_depth_more", desc = "깊이 한 단계 늘리기" },
     }
     local input_keys = {
         ["<C-d>"] = { "tree_peek_def", mode = { "i", "n" }, desc = "정의 peek" },
+        ["<A-t>"] = { "tree_switch", mode = { "i", "n" }, desc = "callers/callees 전환" },
         ["<A-0>"] = { "tree_depth_reset", mode = { "i", "n" }, desc = "접기 해제" },
+        ["<A-h>"] = { "tree_depth_less", mode = { "i", "n" }, desc = "깊이 한 단계 줄이기" },
+        ["<A-l>"] = { "tree_depth_more", mode = { "i", "n" }, desc = "깊이 한 단계 늘리기" },
+    }
+    -- preview 창에서도 같은 동작을 쓰고 footer에 힌트를 띄운다.
+    local preview_keys = {
+        ["r"] = { "tree_reroot", desc = "리루트" },
+        ["d"] = { "tree_peek_def", desc = "정의부" },
+        ["<C-d>"] = { "tree_peek_def", desc = "정의부" },
+        ["e"] = { "tree_toggle_sites", desc = "펼치기" },
+        ["<A-t>"] = { "tree_switch", desc = "전환" },
+        ["<A-h>"] = { "tree_depth_less", desc = "깊이-" },
+        ["<A-l>"] = { "tree_depth_more", desc = "깊이+" },
     }
     for n = 1, 9 do
         local name = "tree_depth_" .. n
         actions[name] = function(picker)
-            picker._call_tree_max_depth = n
+            picker.opts._call_tree_max_depth = n
             set_title(picker)
             refind(picker)
         end
@@ -1159,13 +1213,18 @@ local call_tree_pick = function(incoming, opts)
         format = call_tree_format(incoming),
         -- git log처럼 자식 picker를 열 때 부모가 닫히지 않게.
         auto_close = false,
-        title = base_title,
+        title = base_title .. " · lv." .. math.min(opts.max_depth or depth, depth),
         depth = depth,
         root = opts.root,
+        _call_tree_max_depth = opts.max_depth,
         actions = actions,
         win = {
             input = { keys = input_keys },
             list = { keys = keys },
+            preview = {
+                keys = preview_keys,
+                footer_keys = { "r", "d", "<C-d>", "e", "<A-h>", "<A-l>", "<A-t>" },
+            },
         },
     })
 end
