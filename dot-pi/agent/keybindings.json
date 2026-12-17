@@ -9,6 +9,8 @@
   "app.model.cycleForward": ["alt+]"],
   "app.model.cycleBackward": ["alt+["],
   "app.model.select": [],
+  "app.models.toggleProvider": [],
+  "app.session.togglePath": [],
   "app.session.tree": [ "alt+t" ],
   "app.thinking.cycle": [ "shift+tab" ]
 }
