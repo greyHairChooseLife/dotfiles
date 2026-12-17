@@ -412,6 +412,15 @@ local template = [[
   " MEMO:: FocusHere
   highlight FocusHereDim guifg=$faint_soft gui=NONE
 
+  " MEMO:: Call tree (level colors, deeper = dimmer)
+  highlight CallTreeL1 guifg=$fg_body gui=bold
+  highlight CallTreeL2 guifg=$fg_soft2 gui=NONE
+  highlight CallTreeL3 guifg=$fg_muted gui=NONE
+  highlight CallTreeL4 guifg=$faint gui=NONE
+  highlight CallTreeL5 guifg=$faint_soft gui=NONE
+  highlight CallTreeDup guifg=$yellow gui=bold
+  highlight CallTreePath guifg=$faint gui=NONE
+
   " MEMO:: Atone(undotree)
   highlight AtoneCurrentNode guifg=$green_bright gui=NONE
 

@@ -4,7 +4,7 @@ return {
     opts = {
         -- Priority list of preferred backends for aerial.
         -- This can be a filetype map (see :help aerial-filetype-map)
-        backends = { "treesitter", "lsp", "markdown", "asciidoc", "man" },
+        backends = { "lsp", "treesitter", "markdown", "asciidoc", "man" },
 
         layout = {
             -- These control the width of the aerial window.
@@ -103,17 +103,9 @@ return {
         -- A list of all symbols to display. Set to false to display all symbols.
         -- This can be a filetype map (see :help aerial-filetype-map)
         -- To see all available values, see :help SymbolKind
-        filter_kind = {
-            "Class",
-            "Constructor",
-            "Enum",
-            "Function",
-            "Interface",
-            "Module",
-            "Method",
-            "Struct",
-            "Variable",
-        },
+        -- D5N9: show all kinds. A filtered list hid Namespace/Field/
+        -- Property/Constant etc. (e.g. C++ namespace, member vars).
+        filter_kind = false,
 
         -- Determines line highlighting mode when multiple splits are visible.
         -- split_width   Each open window will have its cursor location marked in the

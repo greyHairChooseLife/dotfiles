@@ -1,7 +1,9 @@
 return {
     "retran/meow.yarn.nvim",
     dependencies = { "MunifTanjim/nui.nvim" },
-    lazy = false,
+    -- D5N9: load on invocation. Unsupported servers warn via
+    -- "No active LSP client supports this feature" inside the plugin.
+    cmd = { "MeowYarn" },
     config = function()
         require("meow.yarn").setup({
             window = {

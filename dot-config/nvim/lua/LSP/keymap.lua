@@ -61,14 +61,9 @@ map("n", "gR", function()
     local config = { include_declaration = false, auto_confirm = false }
     snp.lsp_references(config)
 end, opt)
-map("n", "gi", function()
-    local config = { auto_confirm = false }
-    snp.lsp_incoming_calls(config)
-end, opt)
-map("n", "go", function()
-    local config = { auto_confirm = false }
-    snp.lsp_outgoing_calls(config)
-end, opt)
+-- D5N9: snacks 내장 incoming/outgoing은 버그로 무한 스피너. 직접 만든 finder 사용.
+map("n", "gi", function() require("picker.modules.picker_sources").incoming_calls({ auto_confirm = false }) end, opt)
+map("n", "go", function() require("picker.modules.picker_sources").outgoing_calls({ auto_confirm = false }) end, opt)
 
 local wk_map = require("utils").wk_map
 wk_map({
@@ -80,8 +75,24 @@ wk_map({
         -- ["v"] = { ToggleVirtualText, desc = "virtual text toggle", mode = { "n" } },
         ["t"] = { "<Cmd>MeowYarn type super<CR>", desc = "hierarchy Super Type", mode = { "n" } },
         ["T"] = { "<Cmd>MeowYarn type sub<CR>", desc = "hierarchy Sub Type", mode = { "n" } },
-        ["c"] = { "<Cmd>MeowYarn call callers<CR>", desc = "hierarchy Callers", mode = { "n" } },
-        ["C"] = { "<Cmd>MeowYarn call callees<CR>", desc = "hierarchy Calleeees", mode = { "n" } },
+        -- D5N9 W1 trial: meow 대신 snacks 트리 피커. meow는 t/T만 남김.
+        -- 카운트로 깊이 조절 (2<Space>lc = 2단계). 트리 안에서 r = 리루트, d = 정의 peek, e = 호출 지점 펼치기.
+        ["c"] = {
+            function()
+                local depth = vim.v.count > 0 and vim.v.count or nil
+                require("picker.modules.picker_sources").incoming_tree({ depth = depth })
+            end,
+            desc = "callers Tree",
+            mode = { "n" },
+        },
+        ["C"] = {
+            function()
+                local depth = vim.v.count > 0 and vim.v.count or nil
+                require("picker.modules.picker_sources").outgoing_tree({ depth = depth })
+            end,
+            desc = "callees Tree",
+            mode = { "n" },
+        },
     },
 })
 wk_map({

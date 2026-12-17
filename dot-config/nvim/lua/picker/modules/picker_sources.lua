@@ -578,4 +578,615 @@ M.grep_current_buffers_visual = function()
 end
 M.grep_word = function() snp.grep_word() end
 
+-- MEMO: CALL HIERARCHY (D5N9)
+-- snacks 내장 lsp_incoming/outgoing_calls는 두 번째 요청에 client 객체를
+-- bare `wrap()` (nil global)으로 감싸 크래시함. spinner만 돌고 결과 없음.
+-- upstream HEAD(c3c86b1)에도 그대로라 직접 sync finder로 구현.
+local call_hierarchy_finder = function(incoming)
+    return function(_, ctx)
+        local buf = ctx.filter.current_buf
+        local win = ctx.filter.current_win
+        local clients = vim.tbl_filter(function(c)
+            return c:supports_method("textDocument/prepareCallHierarchy", buf)
+        end, vim.lsp.get_clients({ bufnr = buf }))
+        if #clients == 0 then
+            vim.notify("call hierarchy: 지원하는 LSP 없음", vim.log.levels.WARN)
+            return {}
+        end
+        local client = clients[1]
+        local params = vim.lsp.util.make_position_params(win, client.offset_encoding)
+        local prep = client.request_sync("textDocument/prepareCallHierarchy", params, 5000, buf)
+        if not (prep and prep.result and #prep.result > 0) then return {} end
+        local method = incoming and "callHierarchy/incomingCalls" or "callHierarchy/outgoingCalls"
+        local roots = {}
+        for _, root in ipairs(prep.result) do
+            local res = client.request_sync(method, { item = root }, 5000, buf)
+            for _, call in ipairs(res and res.result or {}) do
+                if incoming then
+                    for _, range in ipairs(call.fromRanges or {}) do
+                        local from = vim.deepcopy(call.from)
+                        from.selectionRange = range
+                        table.insert(roots, from)
+                    end
+                else
+                    table.insert(roots, call.to)
+                end
+            end
+        end
+        return require("snacks.picker.source.lsp").results_to_items(client, roots, { default_uri = prep.result[1].uri })
+    end
+end
+-- MEMO: CALL TREE (D5N9 W1)
+-- meow 대체 후보. 호출 흐름 전체를 트리로 보여줌 (평면 gi/go와 달리
+-- "흐름에서 내가 어디인지"가 보임). snacks format의 tree 렌더를 재사용.
+-- depth 기본 5, count로 조절 (2<Space>lc = 2단계). r을 누르면 커서 항목이
+-- 새 root가 됨. 재귀 함수는 방문 기록으로 한 번만 펼침.
+-- 필터는 기본 fuzzy 실시간 필터(!문자열 제외, 공백 AND, | OR 지원).
+-- 고정 제외 목록은 없다. item.text에 경로가 들어가 있다.
+-- 같은 호출자가 여러 번 부르면 ×N 뱃지 + e로 호출 지점 펼치기.
+-- <A-1>..<A-9> = 해당 레벨까지만 표시, <A-0> = 전체.
+-- 점프는 호출 지점, 정의는 d/<C-d>의 하위 picker preview로 peek. gq/q/Esc로 트리 복귀.
+local function call_tree_peek(picker)
+    local cur = picker:current()
+    if not cur then return end
+    local raw = cur.item or {}
+    local uri = raw.uri or (cur._def_file and vim.uri_from_fname(cur._def_file))
+    local range = raw.selectionRange or raw.range
+    if not uri or not range then
+        vim.notify("정의 위치 없음", vim.log.levels.WARN)
+        return
+    end
+    local fname = vim.uri_to_fname(uri)
+    local line = range.start.line + 1
+    local layout = picker.opts.layout and vim.deepcopy(picker.opts.layout) or nil
+    local parent_fullscreen = picker.layout and picker.layout.opts and picker.layout.opts.fullscreen
+    if parent_fullscreen then
+        layout = layout or {}
+        layout.fullscreen = true
+    end
+    picker.layout:hide()
+    vim.schedule(function()
+        local actions = {
+            quit_and_resume_parent = function(child)
+                child:close()
+                vim.schedule(function()
+                    picker.layout:unhide()
+                    picker:focus()
+                end)
+            end,
+        }
+        local input_keys = {
+            -- git log 자식 picker처럼 gq/Esc로만 복귀 (toggle 없음).
+            ["gq"] = { "quit_and_resume_parent", mode = { "i", "n" }, desc = "트리로 복귀" },
+            ["<Esc>"] = { "quit_and_resume_parent", mode = { "i", "n" }, desc = "트리로 복귀" },
+        }
+        local nav_keys = {
+            ["gq"] = { "quit_and_resume_parent", desc = "트리로 복귀" },
+            ["q"] = { "quit_and_resume_parent", desc = "트리로 복귀" },
+            ["<Esc>"] = { "quit_and_resume_parent", desc = "트리로 복귀" },
+        }
+        snp.pick({
+            source = "call_tree_definition",
+            items = { {
+                text = tostring(cur.name),
+                name = cur.name,
+                file = fname,
+                pos = { line, range.start.character },
+                loc = { uri = uri, range = range, encoding = "utf-16" },
+            } },
+            preview = "file",
+            title = "Definition: " .. vim.fn.fnamemodify(fname, ":~:.") .. ":" .. line,
+            layout = layout,
+            actions = actions,
+            format = function(it)
+                return { { tostring(it.name) .. "    " .. vim.fn.fnamemodify(fname, ":~:.") .. ":" .. line, "SnacksPickerDimmed" } }
+            end,
+            win = {
+                input = { keys = input_keys },
+                list = { keys = nav_keys },
+                preview = { footer_keys = { "gq", "q", "<Esc>" }, keys = nav_keys },
+            },
+        })
+    end)
+end
+-- 레벨별 색 + ×N/접힘 뱃지 + 경로. lsp_symbol 본뜸.
+-- root는 방향 표시(caller ↑ / callee ↓)만 guide 없이 맨 위에 둔다.
+local function call_tree_format(incoming)
+    return function(item, picker)
+        local fmt = require("snacks.picker.format")
+        local ret = {}
+        if item.tree and not item._call_root then vim.list_extend(ret, fmt.tree(item, picker)) end
+        local hl = "CallTreeL" .. math.min(item._call_depth or 1, 5)
+        if item._site_row then
+            ret[#ret + 1] = { item.name, hl }
+            return ret
+        end
+        if item._call_root then
+            ret[#ret + 1] = { incoming and "↑ " or "↓ ", "CallTreePath" }
+        end
+        local kind = item.lsp_kind or item.kind or "Unknown"
+        if item._ctor_class then kind = "Class" end
+        kind = picker.opts.icons.kinds[kind] and kind or "Unknown"
+        ret[#ret + 1] = { picker.opts.icons.kinds[kind], "SnacksPickerIcon" .. kind }
+        ret[#ret + 1] = { " " }
+        local display = item._ctor_class or item.name
+        local name = vim.trim(display:gsub("\r?\n", " "))
+        name = name == "" and item.detail or name
+        ret[#ret + 1] = { name, hl }
+        if (item._ncalls or 1) > 1 then ret[#ret + 1] = { "  ×" .. item._ncalls, "CallTreeDup" } end
+        if item._collapsed then ret[#ret + 1] = { " …+" .. item._collapsed, "CallTreePath" } end
+        -- 표시 경로는 정의 위치. 점프는 호출 지점(item.loc)으로 간다.
+        if item._def_file then
+            local line = item._def_line or 0
+            ret[#ret + 1] = { "    " .. vim.fn.fnamemodify(item._def_file, ":~:.") .. ":" .. line, "CallTreePath" }
+        end
+        return ret
+    end
+end
+local picker_item_to_root = function(picker_item)
+    if not picker_item then return nil end
+    local raw = picker_item.item or {}
+    local uri = raw.uri or (picker_item.file and vim.uri_from_fname(picker_item.file))
+    local range = raw.range or raw.selectionRange
+    if not uri or not range then return nil end
+    return {
+        name = raw.name or picker_item.name,
+        kind = raw.kind,
+        detail = raw.detail,
+        uri = uri,
+        range = range,
+        selectionRange = raw.selectionRange or range,
+        _ctor_class = raw._ctor_class or picker_item._ctor_class,
+    }
+end
+local call_tree_finder = function(incoming)
+    return function(finder_opts, ctx)
+        local picker = ctx and ctx.picker
+        local depth = finder_opts.depth or 5
+        -- 캐시된 full items에서 접기(max_depth)/다중 호출 지점 펼치기만 다시 계산.
+        -- LSP 재조회는 첫 열림 때 한 번만 한다.
+        local function display(full)
+            local maxd = picker and picker._call_tree_max_depth or nil
+            local expanded = picker and picker._call_tree_expanded or {}
+            local out = {}
+            -- 표시 순서 보존용: matcher keep_parents가 순서를 깨면 on_done에서
+            -- 이 번호로 다시 정렬한다 (합성 site 행도 포함).
+            local seq = 0
+            local function push(it)
+                seq = seq + 1
+                it._call_tree_pos = seq
+                table.insert(out, it)
+            end
+            for _, it in ipairs(full) do
+                it._collapsed = nil
+                local d = it._call_depth or 1
+                if (not maxd) or d <= maxd then
+                    if maxd and d == maxd and (it._desc or 0) > 0 then it._collapsed = it._desc end
+                    push(it)
+                    if expanded[it] and it._sites and #it._sites > 1 then
+                        -- 첫 사이트는 부모 행이 대표하므로 제외하고 #2..#N만 자식으로.
+                        for i = 2, #it._sites do
+                            local site = it._sites[i]
+                            local line = site.range.start.line + 1
+                            local col = site.range.start.character + 1
+                            push({
+                                text = "site " .. (site.fname or "") .. ":" .. line,
+                                name = string.format("#%d  %d:%d", i, line, col),
+                                file = site.fname,
+                                pos = { line, site.range.start.character },
+                                loc = { uri = site.uri, range = site.range, encoding = site.encoding },
+                                tree = true,
+                                parent = it,
+                                last = (i == #it._sites) or nil,
+                                _call_depth = d + 1,
+                                _site_row = true,
+                                _ncalls = 1,
+                            })
+                        end
+                    end
+                end
+            end
+            return out
+        end
+        if picker and picker._call_tree_full then
+            return display(picker._call_tree_full)
+        end
+        local buf = ctx.filter.current_buf
+        local win = ctx.filter.current_win
+        if picker then
+            picker.matcher.opts.keep_parents = true
+            picker.matcher.opts.sort = false
+        end
+        local clients = vim.tbl_filter(function(c)
+            return c:supports_method("textDocument/prepareCallHierarchy", buf)
+        end, vim.lsp.get_clients({ bufnr = buf }))
+        if #clients == 0 then
+            vim.notify("call tree: 지원하는 LSP 없음", vim.log.levels.WARN)
+            return {}
+        end
+        local client = clients[1]
+        local starter
+        if finder_opts.root then
+            starter = { finder_opts.root }
+        else
+            local params = vim.lsp.util.make_position_params(win, client.offset_encoding)
+            local prep = client.request_sync("textDocument/prepareCallHierarchy", params, 5000, buf)
+            if not (prep and prep.result and #prep.result > 0) then return {} end
+            starter = prep.result
+        end
+        local method = incoming and "callHierarchy/incomingCalls" or "callHierarchy/outgoingCalls"
+        local visited = {}
+        local line_cache = {}
+        local function line_at(uri, line_idx)
+            if not uri then return nil end
+            local lines = line_cache[uri]
+            if lines == nil then
+                local fname = vim.uri_to_fname(uri)
+                local ok, res = pcall(vim.fn.readfile, fname)
+                lines = (ok and res) or false
+                line_cache[uri] = lines
+            end
+            if not lines then return nil end
+            return lines[line_idx + 1]
+        end
+        -- __init__/__new__ 호출지 텍스트에서 생성 클래스 토큰을 얻는다.
+        -- 대문자 클래스명만 인정, cls/super/__init__ 등은 nil (폴백).
+        local function ctor_class_from_site(uri, range)
+            if not range or not range.start then return nil end
+            local line = line_at(uri, range.start.line)
+            if not line or line == "" then return nil end
+            local function isword(ch) return ch ~= "" and ch:match("[%w_]") ~= nil end
+            local pos = math.max(1, math.min(#line, (range.start.character or 0) + 1))
+            if not isword(line:sub(pos, pos)) then
+                while pos >= 1 and not isword(line:sub(pos, pos)) do
+                    pos = pos - 1
+                end
+            end
+            if pos < 1 then return nil end
+            local s, e = pos, pos
+            while s > 1 and isword(line:sub(s - 1, s - 1)) do
+                s = s - 1
+            end
+            while e < #line and isword(line:sub(e + 1, e + 1)) do
+                e = e + 1
+            end
+            local tok = line:sub(s, e)
+            if not tok or not tok:match("^[A-Z]") then return nil end
+            return tok
+        end
+        local function key_of(it)
+            local r = it.range and it.range.start or { line = 0, character = 0 }
+            return (it.uri or "") .. ":" .. r.line .. ":" .. r.character .. ":" .. (it.name or "")
+        end
+        -- 노드 children 목록, 그 레벨의 key 시그니처를 반환한다.
+        -- 자식 확장 결과의 시그니처가 현재 레벨과 같으면 그 확장은 부모의
+        -- callee 목록을 되풀이하는 합성 항목(pyrefly의 `cls` 등)이므로 버린다.
+        local function children_of(item, d)
+            if d <= 0 then return nil end
+            local k = key_of(item)
+            if visited[k] then return nil end
+            visited[k] = true
+            -- 같은 심볼은 하나로 합침 (outgoing getenv ×4, 같은 호출자 등).
+            -- 서버에는 받은 그대로(clean) 보냄. selectionRange를 호출지로
+            -- 덮으면 서버가 엉뚱한 심볼로 매칭함. 점프용 지점은 _sites에 따로.
+            local res = client.request_sync(method, {
+                item = {
+                    name = item.name,
+                    kind = item.kind,
+                    detail = item.detail,
+                    uri = item.uri,
+                    range = item.range,
+                    selectionRange = item.selectionRange,
+                    tags = item.tags,
+                    data = item.data,
+                },
+            }, 5000, buf)
+            if not (res and res.result) then return nil end
+            local groups, order = {}, {}
+            -- 병합된 생성자(__new__+__init__)는 같은 호출지를 두 번 넣지 않는다.
+            local function add_site(g, site)
+                for _, ex in ipairs(g.sites) do
+                    local a, b = ex.range, site.range
+                    if ex.uri == site.uri and a.start.line == b.start.line and a.start.character == b.start.character
+                        and a["end"].line == b["end"].line and a["end"].character == b["end"].character then
+                        return
+                    end
+                end
+                table.insert(g.sites, site)
+            end
+            for _, call in ipairs(res.result) do
+                local raw = incoming and call.from or call.to
+                if raw then
+                    local r = raw.range and raw.range.start or { line = 0, character = 0 }
+                    local gk = (raw.uri or "") .. ":" .. r.line .. ":" .. r.character .. ":" .. (raw.name or "")
+                    local ctor_class
+                    if not incoming and (raw.name == "__init__" or raw.name == "__new__") then
+                        local fr = call.fromRanges and call.fromRanges[1]
+                        ctor_class = ctor_class_from_site(item.uri, fr)
+                        if ctor_class then
+                            -- 같은 생성 클래스의 __new__/__init__를 한 행으로 병합.
+                            gk = "ctor:" .. ctor_class .. ":" .. (raw.uri or "")
+                        end
+                    end
+                    local g = groups[gk]
+                    if not g then
+                        g = { node = vim.deepcopy(raw), sites = {}, key = gk }
+                        if ctor_class then g.node._ctor_class = ctor_class end
+                        groups[gk] = g
+                        table.insert(order, g)
+                    elseif ctor_class then
+                        -- 대표는 __init__ 우선 (__new__만 있으면 그대로).
+                        if raw.name == "__init__" and g.node.name ~= "__init__" then
+                            local keep = g.sites
+                            g.node = vim.deepcopy(raw)
+                            g.node._ctor_class = ctor_class
+                            g.sites = keep
+                        end
+                    end
+                    local site_uri = incoming and raw.uri or item.uri
+                    if site_uri then
+                        for _, fr in ipairs(call.fromRanges or {}) do
+                            add_site(g, { uri = site_uri, range = fr })
+                        end
+                    end
+                end
+            end
+            -- callee(outgoing)는 호출 위치(source) 순서, caller(incoming)는 경로 순서.
+            for i, g in ipairs(order) do g.idx = i end
+            if incoming then
+                local fnames = {}
+                for _, g in ipairs(order) do
+                    fnames[g] = g.node.uri and vim.uri_to_fname(g.node.uri) or ""
+                end
+                table.sort(order, function(a, b)
+                    if fnames[a] == fnames[b] then return a.idx < b.idx end
+                    return fnames[a] < fnames[b]
+                end)
+            else
+                local pos = {}
+                for _, g in ipairs(order) do
+                    local s = g.sites[1]
+                    pos[g] = s and s.range.start or { line = math.huge, character = 0 }
+                end
+                -- 같은 호출 위치에서 __new__가 __init__보다 먼저 실행된다.
+                local function order_rank(name)
+                    if name == "__new__" then return 0 end
+                    if name == "__init__" then return 1 end
+                    return 2
+                end
+                table.sort(order, function(a, b)
+                    local pa, pb = pos[a], pos[b]
+                    if pa.line ~= pb.line then return pa.line < pb.line end
+                    if pa.character ~= pb.character then return pa.character < pb.character end
+                    local ra, rb = order_rank(a.node.name), order_rank(b.node.name)
+                    if ra ~= rb then return ra < rb end
+                    return a.idx < b.idx
+                end)
+            end
+            local keys = {}
+            for _, g in ipairs(order) do
+                table.insert(keys, g.key)
+            end
+            table.sort(keys)
+            local level_sig = table.concat(keys, "\n")
+            local out = {}
+            for _, g in ipairs(order) do
+                if #g.sites > 0 then
+                    g.node._site = { uri = g.sites[1].uri, range = g.sites[1].range }
+                    g.node._sites = {}
+                    for _, s in ipairs(g.sites) do
+                        table.insert(g.node._sites, {
+                            uri = s.uri,
+                            range = s.range,
+                            fname = vim.uri_to_fname(s.uri),
+                            encoding = client.offset_encoding,
+                        })
+                    end
+                end
+                g.node._ncalls = math.max(#g.sites, 1)
+                local children, child_sig = children_of(g.node, d - 1)
+                if children and child_sig == level_sig then children = nil end
+                g.node.children = children
+                table.insert(out, g.node)
+            end
+            return (#out > 0 and out or nil), level_sig
+        end
+        -- depth는 root 포함 레벨 수. depth 2 = root + 1단계.
+        local roots = {}
+        for _, root in ipairs(starter) do
+            local node = vim.deepcopy(root)
+            node._is_root = true
+            node.children = children_of(node, depth - 1)
+            table.insert(roots, node)
+        end
+        -- 접힘 표시용 숨은 자손 수.
+        local function count_desc(node)
+            local total = 0
+            for _, c in ipairs(node.children or {}) do
+                total = total + 1 + count_desc(c)
+            end
+            node._desc = total
+            return total
+        end
+        for _, root in ipairs(roots) do
+            count_desc(root)
+        end
+        -- DFS 순서 = 변환 후 items 순서와 1:1. 깊이/뱃지 정보를 옮김.
+        local flat = {}
+        local function walk(nodes, d)
+            for _, n in ipairs(nodes or {}) do
+                n._depth = d
+                table.insert(flat, n)
+                walk(n.children, d + 1)
+            end
+        end
+        walk(roots, 1)
+        local items =
+            require("snacks.picker.source.lsp").results_to_items(client, roots, { default_uri = starter[1].uri })
+        for i, item in ipairs(items) do
+            item.tree = true
+            local n = flat[i]
+            if n then
+                item._call_depth = n._depth
+                item._ncalls = n._ncalls
+                item._call_root = n._is_root
+                item._desc = n._desc
+                item._sites = n._sites
+                item._ctor_class = n._ctor_class
+                -- 점프는 호출 지점(_site). 정의(range)는 peek용으로 유지.
+                if n._site and n._site.range then
+                    local r = n._site.range
+                    item.loc = { uri = n._site.uri, range = r, encoding = client.offset_encoding }
+                    item.pos = { r.start.line + 1, r.start.character }
+                    item.end_pos = { r["end"].line + 1, r["end"].character }
+                    item.file = vim.uri_to_fname(n._site.uri)
+                end
+            end
+            -- 정의 경로: 행 표시 + fuzzy 필터용. 호출지는 item.file/loc.
+            local raw = item.item or {}
+            local def_uri = raw.uri or (item.loc and item.loc.uri)
+            local def_range = raw.selectionRange or raw.range or (item.loc and item.loc.range)
+            if def_uri then item._def_file = vim.uri_to_fname(def_uri) end
+            if def_range then item._def_line = def_range.start.line + 1 end
+            if item._def_file then
+                item.text = (item.text or item.name or "") .. " " .. item._def_file
+                if item.file and item.file ~= item._def_file then item.text = item.text .. " " .. item.file end
+            end
+        end
+        if picker then
+            -- keep_parents는 매칭 항목 뒤에 부모를 덧붙여 순서를 깨뜨린다.
+            -- matcher 완료 후 display()가 매긴 표시 순서로 되돌린다.
+            picker.matcher.opts.on_done = function()
+                if picker.closed or not picker.list then return end
+                table.sort(picker.list.items, function(a, b)
+                    return (a._call_tree_pos or 1e9) < (b._call_tree_pos or 1e9)
+                end)
+                picker.list.dirty = true
+                picker.list:update({ force = true })
+            end
+            picker._call_tree_full = items
+        end
+        return display(items)
+    end
+end
+local call_tree_pick = function(incoming, opts)
+    opts = opts or {}
+    -- count는 키맵 실행 시점에 전달 (모듈 안에서 vim.v.count를 직접 읽으면
+    -- headless 등 비인터랙티브 호출에서 엉뚱한 값이 잡힘). 없으면 5.
+    local depth = opts.depth or 5
+    local reopen = function(root)
+        if incoming then
+            M.incoming_tree({ depth = depth, root = root })
+        else
+            M.outgoing_tree({ depth = depth, root = root })
+        end
+    end
+    local base_title = (incoming and "Callers" or "Callees") .. " Tree (depth " .. depth .. ")"
+    local function set_title(picker)
+        local maxd = picker._call_tree_max_depth
+        picker.title = base_title .. (maxd and (" ≤" .. maxd) or "")
+        picker:update_titles()
+    end
+    -- 다시 찾은 뒤 같은 item을 찾아 커서를 되돌린다 (같은 항목 위에 유지).
+    local function refind(picker, item)
+        item = item or picker:current()
+        picker:find({
+            on_done = function()
+                -- matcher의 keep_parents on_done이 커서를 앞으로 돌리므로 그 뒤에
+                -- 실행되도록 schedule을 한 번 더 둔다.
+                vim.schedule(function()
+                    if not item or picker.closed or not picker.list then return end
+                    for i = 1, picker.list:count() do
+                        if picker.list:get(i) == item then
+                            picker.list:view(i)
+                            return
+                        end
+                    end
+                end)
+            end,
+        })
+    end
+    local actions = {
+        tree_reroot = function(picker)
+            local root = picker_item_to_root(picker:current())
+            if not root then
+                vim.notify("리루트할 항목 없음", vim.log.levels.WARN)
+                return
+            end
+            picker:close()
+            vim.schedule(function() reopen(root) end)
+        end,
+        tree_peek_def = function(picker) call_tree_peek(picker) end,
+        tree_toggle_sites = function(picker)
+            local cur = picker:current()
+            if not cur or not cur._sites or #cur._sites <= 1 then
+                vim.notify("다중 호출 지점 없음", vim.log.levels.INFO)
+                return
+            end
+            picker._call_tree_expanded = picker._call_tree_expanded or {}
+            picker._call_tree_expanded[cur] = not picker._call_tree_expanded[cur] or nil
+            refind(picker, cur)
+        end,
+        tree_depth_reset = function(picker)
+            picker._call_tree_max_depth = nil
+            set_title(picker)
+            refind(picker)
+        end,
+    }
+    local keys = {
+        ["r"] = { "tree_reroot", desc = "이 항목을 root로" },
+        ["d"] = { "tree_peek_def", desc = "정의 peek" },
+        ["e"] = { "tree_toggle_sites", desc = "호출 지점 펼치기/접기" },
+        ["<A-0>"] = { "tree_depth_reset", desc = "접기 해제" },
+    }
+    local input_keys = {
+        ["<C-d>"] = { "tree_peek_def", mode = { "i", "n" }, desc = "정의 peek" },
+        ["<A-0>"] = { "tree_depth_reset", mode = { "i", "n" }, desc = "접기 해제" },
+    }
+    for n = 1, 9 do
+        local name = "tree_depth_" .. n
+        actions[name] = function(picker)
+            picker._call_tree_max_depth = n
+            set_title(picker)
+            refind(picker)
+        end
+        keys["<A-" .. n .. ">"] = { name, desc = n .. "단계까지만" }
+        input_keys["<A-" .. n .. ">"] = { name, mode = { "i", "n" }, desc = n .. "단계까지만" }
+    end
+    snp.pick({
+        source = incoming and "lsp_incoming_tree" or "lsp_outgoing_tree",
+        finder = call_tree_finder(incoming),
+        format = call_tree_format(incoming),
+        -- git log처럼 자식 picker를 열 때 부모가 닫히지 않게.
+        auto_close = false,
+        title = base_title,
+        depth = depth,
+        root = opts.root,
+        actions = actions,
+        win = {
+            input = { keys = input_keys },
+            list = { keys = keys },
+        },
+    })
+end
+M.incoming_tree = function(opts) call_tree_pick(true, opts) end
+M.outgoing_tree = function(opts) call_tree_pick(false, opts)
+end
+M.incoming_calls = function(opts)
+    snp.pick(vim.tbl_extend("force", {
+        source = "lsp_incoming",
+        finder = call_hierarchy_finder(true),
+        format = "lsp_symbol",
+        title = "Incoming Calls",
+    }, opts or {}))
+end
+M.outgoing_calls = function(opts)
+    snp.pick(vim.tbl_extend("force", {
+        source = "lsp_outgoing",
+        finder = call_hierarchy_finder(false),
+        format = "lsp_symbol",
+        title = "Outgoing Calls",
+    }, opts or {}))
+end
+
 return M
