@@ -73,8 +73,22 @@ wk_map({
         ["y"] = { CopyDiagnosticsInRange, desc = "copy diagnostics in range", mode = { "n", "x" } },
         ["a"] = { vim.lsp.buf.code_action, desc = "code action", mode = { "n", "v" } },
         -- ["v"] = { ToggleVirtualText, desc = "virtual text toggle", mode = { "n" } },
-        ["t"] = { "<Cmd>MeowYarn type super<CR>", desc = "hierarchy Super Type", mode = { "n" } },
-        ["T"] = { "<Cmd>MeowYarn type sub<CR>", desc = "hierarchy Sub Type", mode = { "n" } },
+        ["t"] = {
+            function()
+                local depth = vim.v.count > 0 and vim.v.count or nil
+                require("picker.modules.picker_sources").supertypes_tree({ depth = depth })
+            end,
+            desc = "supertypes Tree",
+            mode = { "n" },
+        },
+        ["T"] = {
+            function()
+                local depth = vim.v.count > 0 and vim.v.count or nil
+                require("picker.modules.picker_sources").subtypes_tree({ depth = depth })
+            end,
+            desc = "subtypes Tree",
+            mode = { "n" },
+        },
         -- D5N9 W1 trial: meow 대신 snacks 트리 피커. meow는 t/T만 남김.
         -- 카운트로 깊이 조절 (2<Space>lc = 2단계). 트리 안에서 r = 리루트, d = 정의 peek, e = 호출 지점 펼치기.
         ["C"] = {

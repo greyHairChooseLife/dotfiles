@@ -595,12 +595,12 @@ local call_hierarchy_finder = function(incoming)
         end
         local client = clients[1]
         local params = vim.lsp.util.make_position_params(win, client.offset_encoding)
-        local prep = client.request_sync("textDocument/prepareCallHierarchy", params, 5000, buf)
+        local prep = client:request_sync("textDocument/prepareCallHierarchy", params, 5000, buf)
         if not (prep and prep.result and #prep.result > 0) then return {} end
         local method = incoming and "callHierarchy/incomingCalls" or "callHierarchy/outgoingCalls"
         local roots = {}
         for _, root in ipairs(prep.result) do
-            local res = client.request_sync(method, { item = root }, 5000, buf)
+            local res = client:request_sync(method, { item = root }, 5000, buf)
             for _, call in ipairs(res and res.result or {}) do
                 if incoming then
                     for _, range in ipairs(call.fromRanges or {}) do
@@ -623,7 +623,7 @@ end
 -- 새 root가 됨. 재귀 함수는 방문 기록으로 한 번만 펼침.
 -- 필터는 기본 fuzzy 실시간 필터(!문자열 제외, 공백 AND, | OR 지원).
 -- 고정 제외 목록은 없다. item.text에 경로가 들어가 있다.
--- 같은 호출자가 여러 번 부르면 ×N 뱃지 + e로 호출 지점 펼치기.
+-- 같은 호출자가 여러 번 부르면 ×N 뱃지 + <C-o>로 호출 지점 펼치기.
 -- <A-1>..<A-9> = 해당 레벨까지만 표시, <A-0> = 전체.
 -- 점프는 호출 지점, 정의는 d/<C-d>의 하위 picker preview로 peek. gq/q/Esc로 트리 복귀.
 local function call_tree_peek(picker)
@@ -649,9 +649,14 @@ local function call_tree_peek(picker)
         local actions = {
             quit_and_resume_parent = function(child)
                 child:close()
+                -- child layout cleanup이 끝난 뒤 복귀해야 포커스가 빠지지 않는다.
                 vim.schedule(function()
-                    picker.layout:unhide()
-                    picker:focus()
+                    vim.schedule(function()
+                        if picker and not picker.closed then
+                            picker.layout:unhide()
+                            picker:focus()
+                        end
+                    end)
                 end)
             end,
         }
@@ -689,14 +694,36 @@ local function call_tree_peek(picker)
         })
     end)
 end
+-- 멤버 행용 guide: 타입의 자식 레벨에 가상 멤버 그룹(비표시)이 있고
+-- 그 아래 멤버들이 있는 것처럼 들여쓴다. 타입에 상위 타입 자식이 있으면
+-- 가상 그룹이 중간 형제이므로 │를 계속 그린다.
+local function member_guide(item, picker)
+    local icons = picker.opts.icons.tree
+    local owner = item._member_group_of
+    if not owner then return "" end
+    local parts = {}
+    local cur = owner
+    while cur and cur.parent do
+        table.insert(parts, 1, cur.last and "  " or icons.vertical)
+        cur = cur.parent
+    end
+    local cont = ((owner._hier_child_count or 0) > 0) and icons.vertical or "  "
+    local branch = item.last and icons.last or icons.middle
+    return table.concat(parts) .. cont .. branch
+end
 -- 레벨별 색 + ×N/접힘 뱃지 + 경로. lsp_symbol 본뜸.
 -- root는 방향 표시(caller ↑ / callee ↓)만 guide 없이 맨 위에 둔다.
 local function call_tree_format(incoming)
     return function(item, picker)
         local fmt = require("snacks.picker.format")
         local ret = {}
-        if item.tree and not item._call_root then vim.list_extend(ret, fmt.tree(item, picker)) end
+        if item._member_row then
+            ret[#ret + 1] = { member_guide(item, picker), "SnacksPickerTree" }
+        elseif item.tree and not item._call_root then
+            vim.list_extend(ret, fmt.tree(item, picker))
+        end
         local hl = "CallTreeL" .. math.min(item._call_depth or 1, 5)
+        if item._member_row then hl = "CallTreeMember" end
         if item._site_row then
             ret[#ret + 1] = { item.name, hl }
             return ret
@@ -713,10 +740,15 @@ local function call_tree_format(incoming)
         local name = vim.trim(display:gsub("\r?\n", " "))
         name = name == "" and item.detail or name
         ret[#ret + 1] = { name, hl }
+        if item._members and #item._members > 0 then
+            ret[#ret + 1] = { "  " .. (item._member_expanded and "▾ " or "▸ ") .. "멤버 " .. #item._members, "CallTreeGroup" }
+        end
         if (item._ncalls or 1) > 1 then ret[#ret + 1] = { "  ×" .. item._ncalls, "CallTreeDup" } end
         if item._collapsed then ret[#ret + 1] = { " …+" .. item._collapsed, "CallTreePath" } end
         -- 표시 경로는 정의 위치. 점프는 호출 지점(item.loc)으로 간다.
-        if item._def_file then
+        if item._member_row then
+            -- 멤버는 라인번호/경로 생략
+        elseif item._def_file then
             local line = item._def_line or 0
             ret[#ret + 1] = { "    " .. vim.fn.fnamemodify(item._def_file, ":~:.") .. ":" .. line, "CallTreePath" }
         end
@@ -805,12 +837,21 @@ local call_tree_finder = function(incoming)
             return {}
         end
         local client = clients[1]
+        local started = vim.uv.hrtime()
+        local slow_asked, aborted = false, false
+        local function check_slow()
+            if slow_asked or aborted then return end
+            if vim.uv.hrtime() - started < 3e9 then return end
+            slow_asked = true
+            local choice = vim.fn.confirm("Call hierarchy 조회가 오래 걸립니다. 계속 진행할까요?", "&Yes 계속\n&No 중단", 1)
+            if choice ~= 1 then aborted = true end
+        end
         local starter
         if finder_opts.root then
             starter = { finder_opts.root }
         else
             local params = vim.lsp.util.make_position_params(win, client.offset_encoding)
-            local prep = client.request_sync("textDocument/prepareCallHierarchy", params, 5000, buf)
+            local prep = client:request_sync("textDocument/prepareCallHierarchy", params, 5000, buf)
             if not (prep and prep.result and #prep.result > 0) then return {} end
             starter = prep.result
         end
@@ -862,6 +903,9 @@ local call_tree_finder = function(incoming)
         -- 자식 확장 결과의 시그니처가 현재 레벨과 같으면 그 확장은 부모의
         -- callee 목록을 되풀이하는 합성 항목(pyrefly의 `cls` 등)이므로 버린다.
         local function children_of(item, d)
+            if aborted then return nil end
+            check_slow()
+            if aborted then return nil end
             if d <= 0 then return nil end
             local k = key_of(item)
             if visited[k] then return nil end
@@ -869,7 +913,7 @@ local call_tree_finder = function(incoming)
             -- 같은 심볼은 하나로 합침 (outgoing getenv ×4, 같은 호출자 등).
             -- 서버에는 받은 그대로(clean) 보냄. selectionRange를 호출지로
             -- 덮으면 서버가 엉뚱한 심볼로 매칭함. 점프용 지점은 _sites에 따로.
-            local res = client.request_sync(method, {
+            local res = client:request_sync(method, {
                 item = {
                     name = item.name,
                     kind = item.kind,
@@ -881,6 +925,8 @@ local call_tree_finder = function(incoming)
                     data = item.data,
                 },
             }, 5000, buf)
+            check_slow()
+            if aborted then return nil end
             if not (res and res.result) then return nil end
             local groups, order = {}, {}
             -- 병합된 생성자(__new__+__init__)는 같은 호출지를 두 번 넣지 않는다.
@@ -994,10 +1040,15 @@ local call_tree_finder = function(incoming)
         -- depth는 root 포함 레벨 수. depth 2 = root + 1단계.
         local roots = {}
         for _, root in ipairs(starter) do
+            if aborted then break end
             local node = vim.deepcopy(root)
             node._is_root = true
             node.children = children_of(node, depth - 1)
             table.insert(roots, node)
+        end
+        if aborted then
+            vim.notify("call tree: 조회 중단", vim.log.levels.INFO)
+            return {}
         end
         -- 접힘 표시용 숨은 자손 수.
         local function count_desc(node)
@@ -1174,7 +1225,7 @@ local call_tree_pick = function(incoming, opts)
     local keys = {
         ["r"] = { "tree_reroot", desc = "이 항목을 root로" },
         ["d"] = { "tree_peek_def", desc = "정의 peek" },
-        ["e"] = { "tree_toggle_sites", desc = "호출 지점 펼치기/접기" },
+        ["<C-o>"] = { "tree_toggle_sites", desc = "호출 지점 펼치기/접기" },
         ["<A-t>"] = { "tree_switch", desc = "callers/callees 전환" },
         ["<A-0>"] = { "tree_depth_reset", desc = "접기 해제" },
         ["<A-h>"] = { "tree_depth_less", desc = "깊이 한 단계 줄이기" },
@@ -1182,6 +1233,7 @@ local call_tree_pick = function(incoming, opts)
     }
     local input_keys = {
         ["<C-d>"] = { "tree_peek_def", mode = { "i", "n" }, desc = "정의 peek" },
+        ["<C-o>"] = { "tree_toggle_sites", mode = { "i", "n" }, desc = "호출 지점 펼치기/접기" },
         ["<A-t>"] = { "tree_switch", mode = { "i", "n" }, desc = "callers/callees 전환" },
         ["<A-0>"] = { "tree_depth_reset", mode = { "i", "n" }, desc = "접기 해제" },
         ["<A-h>"] = { "tree_depth_less", mode = { "i", "n" }, desc = "깊이 한 단계 줄이기" },
@@ -1192,7 +1244,7 @@ local call_tree_pick = function(incoming, opts)
         ["r"] = { "tree_reroot", desc = "리루트" },
         ["d"] = { "tree_peek_def", desc = "정의부" },
         ["<C-d>"] = { "tree_peek_def", desc = "정의부" },
-        ["e"] = { "tree_toggle_sites", desc = "펼치기" },
+        ["<C-o>"] = { "tree_toggle_sites", desc = "펼치기" },
         ["<A-t>"] = { "tree_switch", desc = "전환" },
         ["<A-h>"] = { "tree_depth_less", desc = "깊이-" },
         ["<A-l>"] = { "tree_depth_more", desc = "깊이+" },
@@ -1223,7 +1275,7 @@ local call_tree_pick = function(incoming, opts)
             list = { keys = keys },
             preview = {
                 keys = preview_keys,
-                footer_keys = { "r", "d", "<C-d>", "e", "<A-h>", "<A-l>", "<A-t>" },
+                footer_keys = { "r", "d", "<C-d>", "<C-o>", "<A-h>", "<A-l>", "<A-t>" },
             },
         },
     })
@@ -1231,6 +1283,555 @@ end
 M.incoming_tree = function(opts) call_tree_pick(true, opts) end
 M.outgoing_tree = function(opts) call_tree_pick(false, opts)
 end
+-- MEMO: TYPE HIERARCHY TREE (D5N9)
+-- typeHierarchyProvider 기반 super/subtypes 트리 + documentSymbol 멤버 배지(<C-o>).
+-- pyrefly는 응답 항목 파일을 열어야(bufload) super/subtypes를 응답한다.
+-- pyrefly는 super/subtypes를 전이 폐쇄로 주므로 직접 부모/자식만 남긴다.
+local type_hierarchy_finder = function(super)
+    return function(finder_opts, ctx)
+        local picker = ctx and ctx.picker
+        local depth = finder_opts.depth or 5
+        local lsp_source = require("snacks.picker.source.lsp")
+        local client
+        local dir = super and "supertypes" or "subtypes"
+        local method = "typeHierarchy/" .. dir
+        local function key_of(it)
+            local r = it.selectionRange or it.range
+            local s = r and r.start or { line = -1, character = -1 }
+            return (it.uri or "") .. ":" .. s.line .. ":" .. s.character .. ":" .. (it.name or "")
+        end
+        local function display(full)
+            local maxd = picker and picker.opts._call_tree_max_depth or nil
+            local expanded = picker and picker._call_tree_expanded or {}
+            local out = {}
+            local seq = 0
+            local function push(it)
+                seq = seq + 1
+                it._call_tree_pos = seq
+                table.insert(out, it)
+            end
+            for _, it in ipairs(full) do
+                it._collapsed = nil
+                it._member_expanded = nil
+                local d = it._call_depth or 1
+                if (not maxd) or d <= maxd then
+                    if maxd and d == maxd and (it._desc or 0) > 0 then it._collapsed = it._desc end
+                    push(it)
+                    if it._members and #it._members > 0 then
+                        local can_show = (not maxd) or d < maxd
+                        local is_exp = can_show and expanded[it] and true or false
+                        it._member_expanded = is_exp or nil
+                        if is_exp then
+                            for i, m in ipairs(it._members) do
+                                local s = m.selectionRange or m.range
+                                local line = s and (s.start.line + 1) or 0
+                                local fname = m.uri and vim.uri_to_fname(m.uri) or nil
+                                local kind_name = lsp_source.symbol_kind(m.kind)
+                                push({
+                                    text = kind_name .. " " .. m.name .. " " .. tostring(fname or ""),
+                                    name = m.name,
+                                    kind = kind_name,
+                                    file = fname,
+                                    pos = s and { s.start.line + 1, s.start.character } or nil,
+                                    loc = (m.uri and s) and { uri = m.uri, range = s, encoding = m.encoding } or nil,
+                                    item = m,
+                                    tree = true,
+                                    parent = it,
+                                    last = (i == #it._members) or nil,
+                                    _call_depth = d + 1,
+                                    _member_row = true,
+                                    _member_key = (m.uri or "") .. ":" .. tostring(s and s.start.line or -1) .. ":" .. tostring(s and s.start.character or -1) .. ":" .. tostring(m.name),
+                                    _member_group_of = it,
+                                    _def_file = fname,
+                                    _def_line = line,
+                                })
+                            end
+                        end
+                    end
+                end
+            end
+            return out
+        end
+        if picker and picker._call_tree_full then
+            return display(picker._call_tree_full)
+        end
+        local buf = ctx.filter.current_buf
+        local win = ctx.filter.current_win
+        if picker then
+            picker.matcher.opts.keep_parents = true
+            picker.matcher.opts.sort = false
+        end
+        local clients = vim.tbl_filter(function(c)
+            return c.server_capabilities and c.server_capabilities.typeHierarchyProvider
+        end, vim.lsp.get_clients({ bufnr = buf }))
+        if #clients == 0 then
+            vim.notify("type tree: typeHierarchy를 지원하는 LSP 없음", vim.log.levels.WARN)
+            return {}
+        end
+        client = clients[1]
+        -- 조회가 오래 걸리면 한 번만 계속/중단 확인한다.
+        local started = vim.uv.hrtime()
+        local slow_asked, aborted = false, false
+        local function check_slow()
+            if slow_asked or aborted then return end
+            if vim.uv.hrtime() - started < 3e9 then return end
+            slow_asked = true
+            local choice = vim.fn.confirm("Type hierarchy 조회가 오래 걸립니다. 계속 진행할까요?", "&Yes 계속\n&No 중단", 1)
+            if choice ~= 1 then aborted = true end
+        end
+        local function load_uri(uri)
+            if not uri then return end
+            local b = vim.uri_to_bufnr(uri)
+            if b == 0 then return end
+            if not vim.api.nvim_buf_is_loaded(b) then pcall(vim.fn.bufload, b) end
+            local attached = client.attached_buffers and client.attached_buffers[b]
+            if not attached then pcall(vim.lsp.buf_attach_client, b, client.id) end
+        end
+        local starter
+        if finder_opts.root then
+            starter = { finder_opts.root }
+        else
+            local params = vim.lsp.util.make_position_params(win, client.offset_encoding)
+            local prep = client:request_sync("textDocument/prepareTypeHierarchy", params, 5000, buf)
+            if not (prep and prep.result and #prep.result > 0) then return {} end
+            starter = prep.result
+        end
+        local req_cache = {}
+        local function fetch(item)
+            if aborted then return {} end
+            check_slow()
+            if aborted then return {} end
+            local k = key_of(item)
+            local cached = req_cache[k]
+            if cached ~= nil then return cached end
+            load_uri(item.uri)
+            local res = client:request_sync(method, {
+                item = {
+                    name = item.name,
+                    kind = item.kind,
+                    uri = item.uri,
+                    range = item.range,
+                    selectionRange = item.selectionRange,
+                    tags = item.tags,
+                    data = item.data,
+                },
+            }, 5000, buf)
+            check_slow()
+            if aborted then return {} end
+            local list = (res and res.result) or {}
+            local seen, out = {}, {}
+            for _, it in ipairs(list) do
+                local ik = key_of(it)
+                if not seen[ik] then
+                    seen[ik] = true
+                    table.insert(out, it)
+                end
+            end
+            req_cache[k] = out
+            return out
+        end
+        -- 전이 폐쇄 응답에서 직접 부모/자식만 추린다: 다른 후보의 목록에
+        -- 포함된 후보는 중간 단계이므로 뺀다.
+        local function direct_list(item, path)
+            if aborted then return nil end
+            local list = fetch(item)
+            if aborted then return nil end
+            if #list == 0 then return nil end
+            local filtered = {}
+            for _, c in ipairs(list) do
+                if not path[key_of(c)] then table.insert(filtered, c) end
+            end
+            if #filtered == 0 then return nil end
+            if #filtered > 1 then
+                local indirect = {}
+                for _, c in ipairs(filtered) do
+                    local ck = key_of(c)
+                    for _, other in ipairs(filtered) do
+                        if key_of(other) ~= ck then
+                            for _, x in ipairs(fetch(other)) do
+                                if key_of(x) == ck then
+                                    indirect[ck] = true
+                                    break
+                                end
+                            end
+                        end
+                        if indirect[ck] then break end
+                    end
+                end
+                local direct = {}
+                for _, c in ipairs(filtered) do
+                    if not indirect[key_of(c)] then table.insert(direct, c) end
+                end
+                if #direct > 0 then filtered = direct end
+            end
+            return filtered
+        end
+        local function build(item, d, path)
+            if aborted then return nil end
+            if d <= 0 then return nil end
+            local list = direct_list(item, path)
+            if not list then return nil end
+            local out = {}
+            for _, c in ipairs(list) do
+                if aborted then return nil end
+                check_slow()
+                if aborted then return nil end
+                local node = vim.deepcopy(c)
+                local npath = vim.tbl_extend("keep", {}, path)
+                npath[key_of(node)] = true
+                node.children = build(node, d - 1, npath)
+                table.insert(out, node)
+            end
+            return #out > 0 and out or nil
+        end
+        local roots = {}
+        for _, root in ipairs(starter) do
+            if aborted then break end
+            local node = vim.deepcopy(root)
+            node._is_root = true
+            local path = { [key_of(node)] = true }
+            node.children = build(node, depth - 1, path)
+            table.insert(roots, node)
+        end
+        if aborted then
+            vim.notify("type tree: 조회 중단", vim.log.levels.INFO)
+            return {}
+        end
+        local function count_desc(node)
+            local total = 0
+            for _, c in ipairs(node.children or {}) do
+                total = total + 1 + count_desc(c)
+            end
+            node._desc = total
+            return total
+        end
+        for _, root in ipairs(roots) do
+            count_desc(root)
+        end
+        local flat = {}
+        local function walk(nodes, d)
+            for _, n in ipairs(nodes or {}) do
+                n._depth = d
+                n._hier_child_count = #(n.children or {})
+                table.insert(flat, n)
+                walk(n.children, d + 1)
+            end
+        end
+        walk(roots, 1)
+        -- 멤버: documentSymbol에서 해당 타입의 direct children을 꺼냄
+        local doc_cache = {}
+        local function get_doc_symbols(uri)
+            if doc_cache[uri] ~= nil then return doc_cache[uri] or nil end
+            check_slow()
+            if aborted then return nil end
+            load_uri(uri)
+            local res = client:request_sync("textDocument/documentSymbol", { textDocument = { uri = uri } }, 5000, buf)
+            check_slow()
+            if aborted then return nil end
+            doc_cache[uri] = (res and res.result) or false
+            return doc_cache[uri] or nil
+        end
+        local function pos_in_range(pos, range)
+            if not pos or not range then return false end
+            local s, e = range.start, range["end"]
+            if pos.line < s.line or pos.line > e.line then return false end
+            if pos.line == s.line and pos.character < s.character then return false end
+            if pos.line == e.line and pos.character > e.character then return false end
+            return true
+        end
+        local function find_doc_symbol(syms, item)
+            local tr = item.selectionRange or item.range
+            local target = tr and tr.start
+            if not target then return nil end
+            local function eq(a, b) return a and b and a.line == b.line and a.character == b.character end
+            local found
+            local function walk_eq(list)
+                for _, s in ipairs(list or {}) do
+                    if s.selectionRange and eq(s.selectionRange.start, target) then
+                        found = s
+                        return true
+                    end
+                    if s.children and walk_eq(s.children) then return true end
+                end
+                return false
+            end
+            if walk_eq(syms) then return found end
+            local function walk_in(list)
+                for _, s in ipairs(list or {}) do
+                    local r = s.range or (s.location and s.location.range)
+                    if s.name == item.name and r and pos_in_range(target, r) then
+                        found = s
+                        return true
+                    end
+                    if s.children and walk_in(s.children) then return true end
+                end
+                return false
+            end
+            if walk_in(syms) then return found end
+            return nil
+        end
+        local function members_for(item)
+            if aborted then return nil end
+            if not item.uri then return nil end
+            local syms = get_doc_symbols(item.uri)
+            if not syms or #syms == 0 then return nil end
+            local members = {}
+            local first = syms[1]
+            if first.location then
+                local tr = item.range or item.selectionRange
+                local tsel = item.selectionRange or item.range
+                for _, s in ipairs(syms) do
+                    local loc = s.location
+                    local r = loc and loc.range
+                    if r and loc.uri == item.uri and tr and pos_in_range(r.start, tr)
+                        and not (tsel and r.start.line == tsel.start.line and r.start.character == tsel.start.character and s.name == item.name) then
+                        table.insert(members, { name = s.name, kind = s.kind, uri = item.uri, range = r, selectionRange = r, encoding = client.offset_encoding })
+                    end
+                end
+            else
+                local found = find_doc_symbol(syms, item)
+                if found and found.children then
+                    for _, ch in ipairs(found.children) do
+                        local r = ch.selectionRange or ch.range
+                        if r then
+                            table.insert(members, {
+                                name = ch.name,
+                                kind = ch.kind,
+                                uri = item.uri,
+                                range = ch.range or r,
+                                selectionRange = r,
+                                encoding = client.offset_encoding,
+                            })
+                        end
+                    end
+                end
+            end
+            return #members > 0 and members or nil
+        end
+        local items = lsp_source.results_to_items(client, roots, { default_uri = starter[1].uri })
+        local stopped = false
+        for i, item in ipairs(items) do
+            if aborted then stopped = true break end
+            item.tree = true
+            local n = flat[i]
+            if n then
+                item._call_depth = n._depth
+                item._call_root = n._is_root
+                item._desc = n._desc
+                item._hier_child_count = n._hier_child_count
+                item._members = members_for(n)
+            end
+            local raw = item.item or {}
+            local def_uri = raw.uri or (item.loc and item.loc.uri)
+            local def_range = raw.selectionRange or raw.range or (item.loc and item.loc.range)
+            if def_uri then item._def_file = vim.uri_to_fname(def_uri) end
+            if def_range then item._def_line = def_range.start.line + 1 end
+            if item._def_file then item.text = (item.text or item.name or "") .. " " .. item._def_file end
+        end
+        if stopped or aborted then
+            vim.notify("type tree: 조회 중단", vim.log.levels.INFO)
+            return {}
+        end
+        if picker then
+            picker.matcher.opts.on_done = function()
+                if picker.closed or not picker.list then return end
+                table.sort(picker.list.items, function(a, b)
+                    return (a._call_tree_pos or 1e9) < (b._call_tree_pos or 1e9)
+                end)
+                picker.list.dirty = true
+                picker.list:update({ force = true })
+            end
+            picker._call_tree_full = items
+            picker._call_tree_root = items[1] and picker_item_to_root(items[1]) or nil
+        end
+        return display(items)
+    end
+end
+local type_tree_pick = function(super, opts)
+    opts = opts or {}
+    local depth = opts.depth or 5
+    local base_title = (super and "Supertypes" or "Subtypes") .. " Tree"
+    local function set_title(picker)
+        local cur = picker.opts._call_tree_max_depth or depth
+        picker.title = base_title .. " · lv." .. math.min(cur, depth)
+        picker:update_titles()
+    end
+    local function same_row(a, b)
+        if a == b then return true end
+        if not a or not b then return false end
+        if a._member_row and b._member_row then
+            return a._member_key == b._member_key and a._member_group_of == b._member_group_of
+        end
+        return false
+    end
+    local function refind(picker, item, fallback)
+        item = item or picker:current()
+        picker:find({
+            on_done = function()
+                vim.schedule(function()
+                    if not item or picker.closed or not picker.list then return end
+                    for i = 1, picker.list:count() do
+                        local it = picker.list:get(i)
+                        if it and same_row(it, item) then
+                            picker.list:view(i)
+                            return
+                        end
+                    end
+                    if fallback then
+                        for i = 1, picker.list:count() do
+                            local it = picker.list:get(i)
+                            if it and fallback(it) then
+                                picker.list:view(i)
+                                return
+                            end
+                        end
+                    end
+                end)
+            end,
+        })
+    end
+    local function reopen(root, maxd)
+        local o = { depth = depth, root = root, max_depth = maxd }
+        if super then
+            M.supertypes_tree(o)
+        else
+            M.subtypes_tree(o)
+        end
+    end
+    local function owner_type(cur)
+        if not cur then return nil end
+        if cur._member_group_of then return cur._member_group_of end
+        if cur._members and #cur._members > 0 then return cur end
+        return nil
+    end
+    local actions = {
+        tree_reroot = function(picker)
+            local cur = picker:current()
+            if cur and cur._member_group_of then cur = cur._member_group_of end
+            local root = picker_item_to_root(cur)
+            if not root then
+                vim.notify("리루트할 타입 없음", vim.log.levels.WARN)
+                return
+            end
+            picker:close()
+            vim.schedule(function() reopen(root, picker.opts._call_tree_max_depth) end)
+        end,
+        tree_peek_type = function(picker) call_tree_peek(picker) end,
+        tree_toggle_members = function(picker)
+            local cur = picker:current()
+            local owner = owner_type(cur)
+            if not owner then
+                vim.notify("멤버 없음", vim.log.levels.INFO)
+                return
+            end
+            picker._call_tree_expanded = picker._call_tree_expanded or {}
+            picker._call_tree_expanded[owner] = not picker._call_tree_expanded[owner] or nil
+            local fallback
+            if cur._member_row then
+                fallback = function(it) return it == owner end
+            end
+            refind(picker, cur, fallback)
+        end,
+        tree_switch = function(picker)
+            local root = picker._call_tree_root
+            if not root then
+                vim.notify("전환할 타입 없음", vim.log.levels.WARN)
+                return
+            end
+            local nxt_super = not super
+            local maxd = picker.opts._call_tree_max_depth
+            picker:close()
+            vim.schedule(function()
+                local o = { depth = depth, root = root, max_depth = maxd }
+                if nxt_super then
+                    M.supertypes_tree(o)
+                else
+                    M.subtypes_tree(o)
+                end
+            end)
+        end,
+        tree_depth_reset = function(picker)
+            picker.opts._call_tree_max_depth = nil
+            set_title(picker)
+            refind(picker)
+        end,
+        tree_depth_less = function(picker)
+            local cur = picker.opts._call_tree_max_depth or depth
+            local nxt = math.max(1, cur - 1)
+            picker.opts._call_tree_max_depth = nxt < depth and nxt or nil
+            set_title(picker)
+            refind(picker)
+        end,
+        tree_depth_more = function(picker)
+            local cur = picker.opts._call_tree_max_depth or depth
+            local nxt = math.min(depth, cur + 1)
+            if nxt >= depth then
+                picker.opts._call_tree_max_depth = nil
+            else
+                picker.opts._call_tree_max_depth = nxt
+            end
+            set_title(picker)
+            refind(picker)
+        end,
+    }
+    local keys = {
+        ["r"] = { "tree_reroot", desc = "이 항목을 root로" },
+        ["d"] = { "tree_peek_type", desc = "정의 peek" },
+        ["<C-o>"] = { "tree_toggle_members", desc = "멤버 펼치기/접기" },
+        ["<A-t>"] = { "tree_switch", desc = "super/sub 전환" },
+        ["<A-0>"] = { "tree_depth_reset", desc = "접기 해제" },
+        ["<A-h>"] = { "tree_depth_less", desc = "깊이 한 단계 줄이기" },
+        ["<A-l>"] = { "tree_depth_more", desc = "깊이 한 단계 늘리기" },
+    }
+    local input_keys = {
+        ["<C-d>"] = { "tree_peek_type", mode = { "i", "n" }, desc = "정의 peek" },
+        ["<C-o>"] = { "tree_toggle_members", mode = { "i", "n" }, desc = "멤버 펼치기/접기" },
+        ["<A-t>"] = { "tree_switch", mode = { "i", "n" }, desc = "super/sub 전환" },
+        ["<A-0>"] = { "tree_depth_reset", mode = { "i", "n" }, desc = "접기 해제" },
+        ["<A-h>"] = { "tree_depth_less", mode = { "i", "n" }, desc = "깊이 한 단계 줄이기" },
+        ["<A-l>"] = { "tree_depth_more", mode = { "i", "n" }, desc = "깊이 한 단계 늘리기" },
+    }
+    local preview_keys = {
+        ["r"] = { "tree_reroot", desc = "리루트" },
+        ["d"] = { "tree_peek_type", desc = "정의부" },
+        ["<C-d>"] = { "tree_peek_type", desc = "정의부" },
+        ["<C-o>"] = { "tree_toggle_members", desc = "멤버" },
+        ["<A-t>"] = { "tree_switch", desc = "전환" },
+        ["<A-h>"] = { "tree_depth_less", desc = "깊이-" },
+        ["<A-l>"] = { "tree_depth_more", desc = "깊이+" },
+    }
+    for n = 1, 9 do
+        local name = "tree_depth_" .. n
+        actions[name] = function(picker)
+            picker.opts._call_tree_max_depth = n
+            set_title(picker)
+            refind(picker)
+        end
+        keys["<A-" .. n .. ">"] = { name, desc = n .. "단계까지만" }
+        input_keys["<A-" .. n .. ">"] = { name, mode = { "i", "n" }, desc = n .. "단계까지만" }
+    end
+    snp.pick({
+        source = super and "lsp_supertypes_tree" or "lsp_subtypes_tree",
+        finder = type_hierarchy_finder(super),
+        format = call_tree_format(super),
+        auto_close = false,
+        title = base_title .. " · lv." .. math.min(opts.max_depth or depth, depth),
+        depth = depth,
+        root = opts.root,
+        _call_tree_max_depth = opts.max_depth,
+        actions = actions,
+        win = {
+            input = { keys = input_keys },
+            list = { keys = keys },
+            preview = {
+                keys = preview_keys,
+                footer_keys = { "r", "d", "<C-d>", "<C-o>", "<A-h>", "<A-l>", "<A-t>" },
+            },
+        },
+    })
+end
+M.supertypes_tree = function(opts) type_tree_pick(true, opts) end
+M.subtypes_tree = function(opts) type_tree_pick(false, opts) end
 M.incoming_calls = function(opts)
     snp.pick(vim.tbl_extend("force", {
         source = "lsp_incoming",

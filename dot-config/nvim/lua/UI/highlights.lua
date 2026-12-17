@@ -420,6 +420,8 @@ local template = [[
   highlight CallTreeL5 guifg=$faint_soft gui=NONE
   highlight CallTreeDup guifg=$yellow gui=bold
   highlight CallTreePath guifg=$faint gui=NONE
+  highlight CallTreeGroup guifg=$cyan2 gui=italic
+  highlight CallTreeMember guifg=$lavender gui=NONE
   highlight CallTreeDirection guifg=$purple gui=bold
 
   " MEMO:: Atone(undotree)
