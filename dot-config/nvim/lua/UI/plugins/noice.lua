@@ -11,7 +11,13 @@ return {
             "rcarriga/nvim-notify",
             ---@type notify.Config
             ---@diagnostic disable-next-line: missing-fields
-            opts = { timeout = 200 },
+            opts = {
+                timeout = 200,
+                -- nvim-notify uses Neovim's default zindex (50), which is below
+                -- snacks.picker's layout (52+) and its backdrop (51), so the
+                -- notification is hidden behind an open picker.
+                on_open = function(win) vim.api.nvim_win_set_config(win, { zindex = 100 }) end,
+            },
         },
     },
     config = function(_, opts)
