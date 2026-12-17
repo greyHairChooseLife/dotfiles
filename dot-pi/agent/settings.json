@@ -33,7 +33,8 @@
     "extensions/misc/copy-session.ts",
     "extensions/misc/turn-navigator.ts",
     "extensions/misc/english-transcript.ts",
-    "extensions/misc/auto-approve-toggle.ts"
+    "extensions/misc/auto-approve-toggle.ts",
+    "extensions/misc/thinking-level.ts"
   ],
   "extensionChangelogVersions": {
     "{\"source\":\"npm:pi-web-access\",\"scope\":\"user\"}": "0.48.0",

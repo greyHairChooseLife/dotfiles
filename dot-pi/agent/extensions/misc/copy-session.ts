@@ -1,5 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { spawn, execSync } from "node:child_process";
+import { existsSync } from "node:fs";
 
 // --- clipboard (async, non-blocking) ---
 
@@ -61,6 +62,26 @@ export default function (pi: ExtensionAPI) {
       clearStatus(ctx);
       const theme = ctx.ui.theme;
       ctx.ui.setStatus(STATUS_ID, theme.fg("accent", `Copied: ${text}`));
+      setTimeout(() => clearStatus(ctx), 2000);
+    },
+  });
+
+  pi.registerShortcut("alt+i", {
+    description: "Copy resume command for current session",
+    handler: (ctx) => {
+      const id = ctx.sessionManager.getSessionId();
+      const file = ctx.sessionManager.getSessionFile();
+      if (!id || !file || !existsSync(file)) {
+        ctx.ui.notify("Session has no saved file yet", "error");
+        return;
+      }
+
+      const command = `pi --session ${id}`;
+      platformCopy(command);
+
+      clearStatus(ctx);
+      const theme = ctx.ui.theme;
+      ctx.ui.setStatus(STATUS_ID, theme.fg("accent", `Copied: ${command}`));
       setTimeout(() => clearStatus(ctx), 2000);
     },
   });
