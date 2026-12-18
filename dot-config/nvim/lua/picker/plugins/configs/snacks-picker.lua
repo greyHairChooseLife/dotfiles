@@ -775,41 +775,13 @@ local sources = {
     pull_requests = require("picker.modules.extra_sources.pull_requests"),
     lsp_symbols = {
         -- preview = "floating",
+        -- D5N9: documentSymbol 전체 kind 표시.
         filter = {
-            default = {
-                "Class",
-                "Constructor",
-                "Enum",
-                "Field",
-                "Function",
-                "Interface",
-                "Method",
-                "Module",
-                "Namespace",
-                "Package",
-                "Property",
-                "Struct",
-                "Trait",
-            },
             -- set to `true` to include all symbols
+            default = true,
             markdown = true,
             help = true,
-            -- you can specify a different filter for each filetype
-            lua = {
-                "Class",
-                "Constructor",
-                "Enum",
-                "Field",
-                "Function",
-                "Interface",
-                "Method",
-                "Module",
-                "Namespace",
-                -- "Package", -- remove package since luals uses it for control flow structures
-                "Property",
-                "Struct",
-                "Trait",
-            },
+            lua = true,
         },
     },
     gh_issue = {

@@ -58,7 +58,7 @@ vim.api.nvim_create_autocmd({ "BufEnter" }, {
         end
 
         -- hide cursor for some filetypes
-        local ft_for_hiding_cursor = { "aerial", "NvimTree", "DiffviewFiles", "DiffviewFileHistory" }
+        local ft_for_hiding_cursor = { "NvimTree", "DiffviewFiles", "DiffviewFileHistory" }
         if vim.tbl_contains(ft_for_hiding_cursor, vim.bo.filetype) then utils.cursor.hide() end
     end,
 })

@@ -26,7 +26,6 @@ return {
                         "packer",
                         "alpha",
                         "vimwiki",
-                        "aerial",
                         "noice",
                         "DiffviewFiles",
                         "DiffviewFileHistory",

@@ -59,7 +59,7 @@ require("UI.foldtext")
 opt.fillchars = {
     vert = "┃", -- 수직 창 구분선
     fold = " ", -- 접힌 텍스트 표시
-    -- foldcolumn이 > 0인 filetype (markdown, vimwiki, aerial 등)에서만 표시됨
+    -- foldcolumn이 > 0인 filetype (markdown, vimwiki 등)에서만 표시됨
     foldopen = "▾",
     foldsep = "│",
     foldclose = "▸",

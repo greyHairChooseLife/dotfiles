@@ -34,16 +34,6 @@ vim.api.nvim_create_autocmd("FileType", {
 })
 
 vim.api.nvim_create_autocmd("FileType", {
-    pattern = "aerial",
-    callback = function()
-        -- options
-        setOpt("winhighlight", "Normal:AerialNormal,EndOfBuffer:AerialEOB,FoldColumn:AerialFoldColumn")
-        setOpt("signcolumn", "no")
-        setOpt("foldcolumn", "2")
-    end,
-})
-
-vim.api.nvim_create_autocmd("FileType", {
     pattern = { "gitcommit", "fugitive" },
     callback = function()
         -- options

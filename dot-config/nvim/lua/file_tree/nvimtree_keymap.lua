@@ -110,8 +110,6 @@ M.nvim_tree_on_attach = function(bufnr)
             -- require('nvim-tree.api').tree.toggle({ find_files = true, focus = false })
             -- require('nvim-tree.api').tree.toggle({ find_files = true, focus = false })
             NvimTreeResetUI()
-            vim.cmd("AerialToggle")
-            vim.cmd("AerialToggle")
             require("quicker").refresh()
             vim.cmd("wincmd = | echon | wincmd h")
         end

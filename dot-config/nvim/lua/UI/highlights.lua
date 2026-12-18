@@ -284,19 +284,6 @@ local template = [[
   highlight OilSignColumn guibg=$bg_oil
 
 
-  " MEMO:: Aerial
-  highlight AerialGuide1 guifg=$match
-  highlight AerialGuide2 guifg=$fg_soft
-  highlight AerialGuide3 guifg=$fg_soft
-  highlight AerialFunction guifg=$blue2 gui=bold
-  highlight AerialVariable guifg=$beige gui=italic
-  highlight AerialVariableIcon guifg=$beige
-  highlight AerialLine guibg=$bg_visual
-  highlight AerialNormal guibg=$bg_tree
-  highlight AerialEOB guifg=$bg_tree
-  highlight AerialFoldColumn guifg=$bg_tree
-
-
   " MEMO:: Pmenu for completion
   highlight Pmenu guibg=$bg_panel guifg=$fg
   highlight PmenuSel guibg=$bg_select gui=bold

@@ -84,11 +84,6 @@ function ReloadLayout(force)
     -- check nvim-tree
     if is_tree_open then NvimTreeResetUI() end
 
-    if utils.is_filetype_open("aerial") then
-        vim.cmd("AerialToggle")
-        vim.cmd("AerialToggle")
-    end
-
     restore()
 end
 
