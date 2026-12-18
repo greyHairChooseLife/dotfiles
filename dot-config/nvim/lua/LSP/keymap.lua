@@ -69,11 +69,11 @@ local wk_map = require("utils").wk_map
 wk_map({
     ["<Space>l"] = {
         group = "LSP",
-        order = { "t", "T", "C", "c" },
+        order = { "T", "t", "C", "c" },
         ["y"] = { CopyDiagnosticsInRange, desc = "copy diagnostics in range", mode = { "n", "x" } },
         ["a"] = { vim.lsp.buf.code_action, desc = "code action", mode = { "n", "v" } },
         -- ["v"] = { ToggleVirtualText, desc = "virtual text toggle", mode = { "n" } },
-        ["t"] = {
+        ["T"] = {
             function()
                 local depth = vim.v.count > 0 and vim.v.count or nil
                 require("picker.modules.picker_sources").supertypes_tree({ depth = depth })
@@ -81,7 +81,7 @@ wk_map({
             desc = "supertypes Tree",
             mode = { "n" },
         },
-        ["T"] = {
+        ["t"] = {
             function()
                 local depth = vim.v.count > 0 and vim.v.count or nil
                 require("picker.modules.picker_sources").subtypes_tree({ depth = depth })
