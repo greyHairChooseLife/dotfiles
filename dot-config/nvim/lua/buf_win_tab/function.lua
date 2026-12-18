@@ -340,39 +340,11 @@ local function summary(counts)
     return #notes > 0 and (" (" .. table.concat(notes, ", ") .. ")") or ""
 end
 
---- Keep the current buffer and close everything else in this tab.
---- 터미널 버퍼는 실행 중인 작업이므로 대상에서 제외한다.
+--- Keep the current window/buffer and hide all other buffers in this tab.
+--- `<A-Enter>h` wipes those hidden buffers later.
 function M.keep_current_buffer_only()
-    local current_buf_id = vim.api.nvim_get_current_buf()
-    local current_win_id = vim.api.nvim_get_current_win()
-    local current_tab_id = vim.api.nvim_get_current_tabpage()
-    local window_ids = vim.api.nvim_tabpage_list_wins(current_tab_id)
-
-    local excluded_buftypes = { "nofile", "terminal" }
-    local written, kept, kept_term = 0, 0, 0
-
-    for _, win_id in ipairs(window_ids) do
-        if not vim.api.nvim_win_is_valid(win_id) then goto continue end
-
-        local buf_id = vim.api.nvim_win_get_buf(win_id)
-        if win_id ~= current_win_id and buf_id ~= current_buf_id then
-            if vim.tbl_contains(excluded_buftypes, vim.bo[buf_id].buftype) then
-                if vim.bo[buf_id].buftype == "terminal" then kept_term = kept_term + 1 end
-            elseif utils.is_buffer_shown_only_in_current_tab(buf_id) then
-                local result = wipe_buffer(buf_id)
-                if result == "written" then written = written + 1 end
-                if result == "kept" then kept = kept + 1 end
-            else
-                M.gq(nil, win_id)
-            end
-        end
-
-        ::continue::
-    end
-
-    -- [!] hides buffers that stayed modified instead of failing the close with E37
-    vim.cmd(kept > 0 and "only!" or "only")
-    vim.notify("Kept current buffer only" .. summary({ written = written, kept = kept, terminal = kept_term }), vim.log.levels.INFO)
+    vim.cmd("only!")
+    vim.notify("Kept current buffer only (others hidden)", vim.log.levels.INFO)
 end
 
 function M.tab_only_close_hidden()
