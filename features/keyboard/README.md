@@ -1,10 +1,11 @@
 # keyboard
 
-내장 키보드와 블루투스 키보드를 전환한다. `xinput`과 `setxkbmap`을 직접 호출하며,
+내장 키보드와 블루투스 키보드를 전환한다. `xinput`, `setxkbmap`, `xkbcomp`을 사용하며,
 지원 호스트에서만 동작한다.
 
--   `btkb on`: 블루투스 키보드 사용. 내장 키보드 비활성, ctrl/caps 스왑 해제
--   `btkb off`: 내장 키보드 사용. 내장 활성, ctrl/caps 스왑 적용
+-   `btkb on`: 블루투스 키보드 사용. 내장 키보드 비활성, 키맵 remap 해제
+-   `btkb off`: 내장 키보드 사용. 내장 활성, 키맵 remap 적용
+    (`LCTL` -> Alt, `LALT` -> Caps Lock, `CAPS` -> Ctrl)
 -   `btkb toggle`: 내장 키보드 상태를 보고 전환, dunst로 결과 알림
 
 호출부는 `dot-config`가 소유한다. 로그인 시 `.xinitrc`가 `btkb off`, 잠금 시
@@ -15,6 +16,7 @@
 | 경로 | 역할 |
 | --- | --- |
 | `bin/btkb` | 실행 명령 (`on` / `off` / `toggle`) |
+| `xkb/symbols/btkb` | 내장 키보드에 적용할 XKB 키맵 |
 | `install.sh` | `bin/*`를 `~/.local/bin`으로 링크 |
 | `uninstall.sh` | 링크 제거 |
 

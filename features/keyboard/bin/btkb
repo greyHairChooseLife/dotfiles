@@ -1,13 +1,15 @@
 #!/bin/bash
 # btkb - switch between the built-in keyboard and the Bluetooth keyboard.
 #
-#   on      use the Bluetooth keyboard: disable the built-in one, clear ctrl/caps swap
-#   off     use the built-in keyboard: enable it, apply ctrl/caps swap
+#   on      use the Bluetooth keyboard: disable the built-in one, clear keymap remap
+#   off     use the built-in keyboard: enable it, apply keymap remap
+#              (LCTL -> Alt_L, LALT -> Caps_Lock, CAPS -> Control_L)
 #   toggle  flip based on the built-in keyboard's current state (notifies via dunst)
 set -u
 
 DEVICE_NAME="AT Translated Set 2 keyboard"
 SUPPORTED_HOSTS="sy-Lenovo-ideapad cbpm-laptop sy-x390"
+XKB_DIR="$(dirname "$(readlink -f "$0")")/../xkb"
 
 usage() {
     echo "usage: btkb {on|off|toggle}" >&2
@@ -28,12 +30,20 @@ internal_enabled() {
     xinput list-props "$DEVICE_NAME" 2>/dev/null | grep -q "Device Enabled.*1$"
 }
 
+apply_internal_keymap() {
+    local id="$1"
+
+    setxkbmap -print |
+        sed '/xkb_symbols/{s|include "\([^"]*\)"|include "\1+btkb(internal)"|}' |
+        xkbcomp -w 0 -I"$XKB_DIR" -i "$id" - "$DISPLAY"
+}
+
 bt_on() {
     echo "Bluetooth 키보드를 사용합니다."
     xinput disable "$DEVICE_NAME"
     setxkbmap -option
     echo "  - 내장 키보드       : off"
-    echo "  - ctrl/capsLck swap : off"
+    echo "  - 키맵 remap        : off"
 }
 
 bt_off() {
@@ -54,11 +64,11 @@ bt_off() {
     fi
 
     for i in $(seq 1 10); do
-        setxkbmap -device "$id" -option ctrl:swapcaps
+        apply_internal_keymap "$id"
         sleep 0.01
     done
     echo "  - 내장 키보드       : on"
-    echo "  - ctrl/capsLck swap : on"
+    echo "  - 키맵 remap        : on (LCTL->Alt, LALT->CapsLck, CAPS->Ctrl)"
 }
 
 supported_host || exit 1
