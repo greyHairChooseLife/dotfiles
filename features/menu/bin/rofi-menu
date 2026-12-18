@@ -35,17 +35,36 @@ open_search() {
     fi
 }
 
+lid_state() {
+    local state
+    state=$("$HOME/.local/bin/lid-inhibit" status 2>/dev/null) || true
+    printf '%s' "${state:-off}"
+}
+
+toggle_lid_hold() {
+    local state body
+    "$HOME/.local/bin/lid-inhibit" toggle >/dev/null 2>&1 || true
+    state=$(lid_state)
+    case "$state" in
+        on) body="lid close ignored" ;;
+        *) body="lid close suspends" ;;
+    esac
+    dunstify --appname lid --urgency low --timeout 3000 \
+        "lid hold: $state" "$body" >/dev/null 2>&1 || true
+}
+
 if [ -n "${ROFI_RETV:-}" ]; then
     case "$ROFI_RETV" in
         0)
             printf '\0prompt\x1frofi\n'
             printf '\0message\x1fEnter: switch mode / text: Google, w text: Wikipedia\n'
-            printf 'windows\nnotifications\n'
+            printf 'windows\nnotifications\nlid hold: %s\n' "$(lid_state)"
             ;;
         1)
             case "${1:-}" in
                 windows) printf '\0switch-mode\x1fwindow\n' ;;
                 notifications) printf '\0switch-mode\x1fnotif\n' ;;
+                lid\ hold:*) toggle_lid_hold ;;
                 *) open_search "${1:-}" ;;
             esac
             ;;

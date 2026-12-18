@@ -11,6 +11,7 @@ resume 후에는 화면이 준비되면 그 파일을 floating 창으로 띄운�
 | 경로 | 역할 |
 | --- | --- |
 | `bin/lid-hook` | payload. `pre`는 태스크 중지 + timew 정지 + 보고서 prepend, `post`는 창 실행 |
+| `bin/lid-inhibit` | 덮개 닫힘 무시 토글. `status`는 켜짐이면 exit 0 |
 | `50-lid` | systemd sleep hook 템플릿. `@@USER@@` / `@@HOME@@`는 설치 시 치환된다 |
 | `install.sh` | `bin/*`를 `~/.local/bin`으로 링크, `/usr/lib/systemd/system-sleep/50-lid` 설치 |
 | `uninstall.sh` | 두 산출물 제거 |
@@ -34,3 +35,14 @@ suspend 시 `timew stop`을 부르므로 덮개를 닫은 시간은 집중 시�
 붙여 넣으면 작업을 다시 시작한다.
 
 hook은 `~/.local/bin/lid-hook` 심볼릭 링크를 호출하므로 `bin/lid-hook`만 고치면 재설치 없이 반영된다.
+
+## lid hold
+
+덮개를 닫아도 suspend 하지 않도록 잠시 유지한다. 자동 만료는 없다.
+
+-   `lid-inhibit on|off|toggle|status`: user transient unit `lid-inhibit.service`가 `systemd-inhibit --what=handle-lid-switch --mode=block`을 유지한다.
+    `status`는 켜짐이면 `on`을 출력하고 exit 0, 꺼짐이면 `off`를 출력하고 exit 1.
+-   hold는 user 세션에 속하므로 로그아웃이나 재부팅 시 자동 해제된다.
+-   켜짐 동안 i3bar 왼쪽 끝에 빨간 배경 `LID HOLD` block이 보인다 (`dot-config/i3/script/lid_status.py`, `i3status-wrapper.sh` 파이프라인).
+-   `$mod+n` rofi-menu의 `lid hold: on|off` row로 토글하고, dunst 알림으로 결과를 확인한다.
+-   꺼짐 상태에서 덮개를 닫으면 평소처럼 suspend 되고 위 `50-lid` hook이 실행된다.

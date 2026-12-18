@@ -1,0 +1,55 @@
+#!/bin/bash
+# lid-inhibit — ignore lid close until turned off.
+#
+#   lid-inhibit on|off|toggle|status
+#
+# `on` starts a user transient unit (lid-inhibit.service) that holds a
+# low-level handle-lid-switch inhibitor, so systemd-logind does nothing when
+# the lid closes. The hold lives in the user session: logout or reboot
+# releases it. `status` prints "on" and exits 0 while active, otherwise
+# prints "off" and exits 1.
+set -uo pipefail
+
+: "${XDG_RUNTIME_DIR:=/run/user/$(id -u)}"
+export XDG_RUNTIME_DIR
+
+UNIT=lid-inhibit.service
+
+active() {
+    systemctl --user is-active --quiet "$UNIT"
+}
+
+on() {
+    active && return 0
+    systemd-run --user --unit=lid-inhibit --collect --quiet \
+        --description="Ignore lid close" \
+        systemd-inhibit --what=handle-lid-switch --who=lid-inhibit \
+        --why="lid close ignored" --mode=block sleep infinity
+}
+
+off() {
+    active || return 0
+    systemctl --user stop "$UNIT"
+}
+
+status() {
+    if active; then
+        echo on
+        return 0
+    fi
+    echo off
+    return 1
+}
+
+case "${1:-}" in
+    on) on ;;
+    off) off ;;
+    toggle)
+        if active; then off; else on; fi
+        ;;
+    status) status ;;
+    *)
+        echo "usage: lid-inhibit {on|off|toggle|status}" >&2
+        exit 2
+        ;;
+esac
