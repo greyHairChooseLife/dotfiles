@@ -54,7 +54,14 @@ map("v", ",.z", my_picker_src.grep_current_buffer_visual)
 -- Diagnostics
 map("n", ",.d", function() default.diagnostics_buffer({ layout = "ivy_split" }) end)
 map("n", ",.D", function() default.diagnostics({ layout = "ivy_split" }) end)
-map("n", ",.s", function() default.lsp_symbols({ layout = { preset = "vscode", preview = "main" } }) end)
+map("n", ",.s", function()
+    local opts = { layout = "right", _cycle_layouts = { "left", "right" } }
+    if vim.bo.filetype == "markdown" then
+        extra.markdown_headings(opts)
+    else
+        default.lsp_symbols(opts)
+    end
+end)
 map("n", ",.S", function() default.lsp_workspace_symbols() end)
 
 -- Excalidraw
@@ -98,7 +105,6 @@ map("n", ",.R", default.resume)
 map("n", ",.H", function() default.help({ layout = { fullscreen = true } }) end)
 map("n", ",.h", function() default.man({ layout = "ivy" }) end)
 map("n", ",.N", function() default.pick({ source = "noice", layout = "full_dropdown" }) end)
-map("n", ",.n", function() extra.markdown_headings() end)
 
 -- DEPRECATED:: 2025-11-03
 -- map("n", ",.P", default.pull_requests)

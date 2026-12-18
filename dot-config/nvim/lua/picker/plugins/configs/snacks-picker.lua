@@ -543,11 +543,26 @@ end
 -- Layouts to cycle with <a-l>, in order. Names resolve against the `layouts`
 -- table below through Snacks' own preset resolution.
 local layout_order = { "default", "dropdown", "full_dropdown", "right_dropdown", "my_telescope_top" }
-local layout_idx = 0
 
 local function apply_layout_step(picker, dir)
-    layout_idx = (layout_idx - 1 + dir) % #layout_order + 1
-    picker:set_layout(Snacks.picker.config.layout(layout_order[layout_idx]))
+    local order = picker.opts._cycle_layouts or layout_order
+    local function same_layout(a, b)
+        if not a or not b then return false end
+        return a.preview == b.preview and a.reverse == b.reverse and vim.deep_equal(a.layout, b.layout)
+    end
+    local idx
+    for i, name in ipairs(order) do
+        if same_layout(Snacks.picker.config.layout(name), picker.resolved_layout) then
+            idx = i
+            break
+        end
+    end
+    if idx then
+        idx = (idx - 1 + dir) % #order + 1
+    else
+        idx = dir > 0 and 1 or #order
+    end
+    picker:set_layout(Snacks.picker.config.layout(order[idx]))
 end
 
 local actions = {
