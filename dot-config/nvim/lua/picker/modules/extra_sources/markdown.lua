@@ -114,6 +114,24 @@ function M.markdown_headings(opts)
 
             require("utils").feed_keys_with_delay({ "zo", "zo", "zo", "zo", "zo", "zz" }, 10)
         end,
+        on_show = function(picker)
+            local win = picker.main
+            if not win or not vim.api.nvim_win_is_valid(win) then return end
+            local line = vim.api.nvim_win_get_cursor(win)[1]
+            local best_i, best_depth
+            for i, it in ipairs(picker.list.items or {}) do
+                if it.pos and it.pos[1] <= line and line <= (it.end_row or it.pos[1]) then
+                    local depth = it.depth or 0
+                    if not best_depth or depth >= best_depth then
+                        best_i, best_depth = i, depth
+                    end
+                end
+            end
+            if best_i then
+                picker.list:view(best_i)
+                picker:show_preview()
+            end
+        end,
         preview = function(ctx)
             local lines = vim.api.nvim_buf_get_lines(
                 ctx.item.file == vim.api.nvim_buf_get_name(0) and 0 or vim.fn.bufnr(ctx.item.file),

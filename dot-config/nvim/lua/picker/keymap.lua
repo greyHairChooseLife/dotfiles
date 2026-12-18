@@ -4,6 +4,60 @@ local my_picker_src = require("picker.modules.picker_sources")
 local extra = require("picker.modules.extra_sources")
 local default = require("snacks").picker
 
+-- lsp_symbols picker를 열 때 커서가 속한 심볼을 초기 선택한다.
+local function select_current_symbol(picker)
+    local win = picker.main
+    if not win or not vim.api.nvim_win_is_valid(win) then return end
+    local buf = vim.api.nvim_win_get_buf(win)
+    local fname = vim.api.nvim_buf_get_name(buf)
+    local cursor = vim.api.nvim_win_get_cursor(win)
+    local line, col = cursor[1], cursor[2]
+    local best_i, best_sl, best_sc, best_el, best_ec, best_col
+    for i, it in ipairs(picker.list.items or {}) do
+        local r = it.range or (it.item and it.item.range)
+        if r and r.start and r["end"] and (it.buf == buf or it.file == fname) then
+            local sl, sc = r.start.line + 1, r.start.character
+            local el, ec = r["end"].line + 1, r["end"].character
+            if sl <= line and line <= el then
+                local col_ok = not ((line == sl and col < sc) or (line == el and col > ec))
+                local better = not best_i
+                if not better then
+                    if sl > best_sl then
+                        better = true
+                    elseif sl == best_sl then
+                        local span = (el - sl) * 100000 + (ec - sc)
+                        local best_span = (best_el - best_sl) * 100000 + (best_ec - best_sc)
+                        better = (col_ok and not best_col) or (col_ok == best_col and span < best_span)
+                    end
+                end
+                if better then
+                    best_i, best_sl, best_sc, best_el, best_ec, best_col = i, sl, sc, el, ec, col_ok
+                end
+            end
+        end
+    end
+    if best_i then
+        picker.list:view(best_i)
+        picker:show_preview()
+    end
+end
+
+local function on_symbol_picker_show(picker)
+    local tries = 0
+    local function tick()
+        if picker.closed then return end
+        if picker:is_active() then
+            tries = tries + 1
+            if tries <= 300 then vim.defer_fn(tick, 20) end
+            return
+        end
+        local filter = picker.input and picker.input.filter
+        if filter and (filter.pattern ~= "" or filter.search ~= "") then return end
+        if picker.list and #picker.list.items > 0 then select_current_symbol(picker) end
+    end
+    vim.defer_fn(tick, 0)
+end
+
 -- Git
 map("n", ",.gl", my_picker_src.git_log)
 map("v", ",.gl", my_picker_src.git_log_line)
@@ -59,6 +113,8 @@ map("n", ",.s", function()
     if vim.bo.filetype == "markdown" then
         extra.markdown_headings(opts)
     else
+        opts._preview_scratch = true
+        opts.on_show = on_symbol_picker_show
         default.lsp_symbols(opts)
     end
 end)

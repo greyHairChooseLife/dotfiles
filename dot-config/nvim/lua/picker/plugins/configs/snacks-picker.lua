@@ -829,7 +829,13 @@ local config = {
                 return ex.snacks_preview(ctx)
             end
         end
+        local saved_buf
+        if ctx.picker.opts._preview_scratch and ctx.item and ctx.item.buf and ctx.item.file then
+            saved_buf = ctx.item.buf
+            ctx.item.buf = nil
+        end
         local ret = _G.Snacks.picker.preview.file(ctx)
+        if saved_buf then ctx.item.buf = saved_buf end
         local item = ctx.item
         if item and item.buf and vim.api.nvim_buf_is_valid(item.buf) and vim.bo[item.buf].buftype == "terminal" then
             local win = ctx.win
