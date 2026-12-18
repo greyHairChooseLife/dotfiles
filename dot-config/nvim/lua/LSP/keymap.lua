@@ -89,7 +89,6 @@ wk_map({
             desc = "subtypes Tree",
             mode = { "n" },
         },
-        -- D5N9 W1 trial: meow 대신 snacks 트리 피커. meow는 t/T만 남김.
         -- 카운트로 깊이 조절 (2<Space>lc = 2단계). 트리 안에서 r = 리루트, d = 정의 peek, <C-o> = 호출 지점 펼치기.
         ["C"] = {
             function()

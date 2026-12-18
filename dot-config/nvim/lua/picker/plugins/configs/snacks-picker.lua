@@ -151,37 +151,6 @@ local layouts = {
             },
         },
     },
-    lsp_select = {
-        preview = false,
-        layout = {
-            backdrop = false,
-            -- position = "bottom",
-            width = 0.4,
-            row = 0.02,
-            col = 0.55,
-            min_width = 55,
-            height = 0.95,
-            min_height = 3,
-            box = "vertical",
-            border = "rounded",
-            title = "{title}",
-            title_pos = "center",
-            { win = "input", height = 2, border = "none" },
-            { win = "list", border = "none" },
-            {
-                win = "preview",
-                title = "",
-                height = 0.5,
-                border = "none",
-                wo = {
-                    winhighlight = {
-                        NormalFloat = "SnacksPickerPreview",
-                        FloatBorder = "SnacksPickerDropdownPreview",
-                    },
-                },
-            },
-        },
-    },
 }
 
 ---@class snacks.picker.matcher.Config

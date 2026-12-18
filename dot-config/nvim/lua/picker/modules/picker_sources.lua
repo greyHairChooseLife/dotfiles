@@ -617,7 +617,7 @@ local call_hierarchy_finder = function(incoming)
     end
 end
 -- MEMO: CALL TREE (D5N9 W1)
--- meow 대체 후보. 호출 흐름 전체를 트리로 보여줌 (평면 gi/go와 달리
+-- 호출 흐름 전체를 트리로 보여줌 (평면 gi/go와 달리
 -- "흐름에서 내가 어디인지"가 보임). snacks format의 tree 렌더를 재사용.
 -- depth 기본 5, count로 조절 (2<Space>lc = 2단계). r을 누르면 커서 항목이
 -- 새 root가 됨. 재귀 함수는 방문 기록으로 한 번만 펼침.
