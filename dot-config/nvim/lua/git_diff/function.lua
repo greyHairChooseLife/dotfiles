@@ -51,3 +51,43 @@ function AmendCommitMsg()
     g_utils.save_cursor_position(true)
     vim.cmd("G commit --amend")
 end
+
+function OpenFugitiveStatus()
+    local wins = vim.api.nvim_list_wins()
+
+    -- Focus an existing fugitive status window instead of creating another split.
+    for _, win in ipairs(wins) do
+        if vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_config(win).relative == "" then
+            local buf = vim.api.nvim_win_get_buf(win)
+            if vim.b[buf].fugitive_type == "index" then
+                vim.api.nvim_set_current_win(win)
+                return
+            end
+        end
+    end
+
+    local tree_win
+    for _, win in ipairs(wins) do
+        if vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_config(win).relative == "" then
+            local buf = vim.api.nvim_win_get_buf(win)
+            if vim.bo[buf].filetype == "NvimTree" then
+                tree_win = win
+                break
+            end
+        end
+    end
+
+    local tree_width = tree_win and vim.api.nvim_win_get_width(tree_win) or nil
+    vim.cmd("topleft G")
+    if not tree_win then
+        return
+    end
+
+    -- Keep the full-width top split, then move nvim-tree to a full-height left
+    -- column: fugitive spans the top of every remaining window to its right.
+    local status_win = vim.api.nvim_get_current_win()
+    vim.api.nvim_set_current_win(tree_win)
+    vim.cmd("wincmd H")
+    if tree_width then vim.api.nvim_win_set_width(tree_win, tree_width) end
+    vim.api.nvim_set_current_win(status_win)
+end

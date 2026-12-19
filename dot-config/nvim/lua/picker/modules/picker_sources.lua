@@ -258,9 +258,185 @@ local log_actions = {
         end, { cwd = cwd })
     end,
 }
+local git_log_stat_ns = vim.api.nvim_create_namespace("SnacksGitLogStat")
+
+local function trim_empty_edges(lines)
+    while #lines > 0 and vim.trim(lines[1]) == "" do table.remove(lines, 1) end
+    while #lines > 0 and vim.trim(lines[#lines]) == "" do table.remove(lines) end
+end
+
+local function parse_git_log_stat(raw)
+    local lines = {}
+    local marks = {}
+    local function push(text)
+        lines[#lines + 1] = text
+        return #lines - 1
+    end
+    local function mark(row, start_col, end_col, hl)
+        if hl and end_col > start_col then
+            marks[#marks + 1] = { row = row, col = start_col, end_col = end_col, hl = hl }
+        end
+    end
+
+    local head = raw:find("\30", 1, true)
+    if not head then
+        return { lines = vim.split(raw, "\n", { plain = true }), marks = marks }
+    end
+    local sep = "\31"
+    local pos = head + 1
+    local fields = {}
+    for i = 1, 5 do
+        local s = raw:find(sep, pos, true)
+        if not s then break end
+        fields[i] = raw:sub(pos, s - 1)
+        pos = s + 1
+    end
+    if not fields[5] then
+        return { lines = vim.split(raw:sub(head + 1), "\n", { plain = true }), marks = marks }
+    end
+
+    local hash = fields[1]
+    local decor = vim.trim(fields[2] or "")
+    local author = fields[3] or ""
+    local date = fields[4] or ""
+    local msg = fields[5] or ""
+    local rest = raw:sub(pos)
+
+    push("commit " .. hash .. (decor ~= "" and (" (" .. decor .. ")") or ""))
+    push("Author: " .. author)
+    push("Date:   " .. date)
+    push("")
+
+    local msg_lines = vim.split(msg, "\n", { plain = true })
+    for i, line in ipairs(msg_lines) do msg_lines[i] = line:gsub("\r$", "") end
+    while #msg_lines > 0 and msg_lines[#msg_lines] == "" do table.remove(msg_lines) end
+    for _, line in ipairs(msg_lines) do
+        push(line == "" and "" or ("    " .. line))
+    end
+    for _ = 1, 4 do push("") end
+
+    local rest_lines = vim.split(rest, "\n", { plain = true })
+    for i, line in ipairs(rest_lines) do rest_lines[i] = line:gsub("\r$", "") end
+    trim_empty_edges(rest_lines)
+
+    local summary_idx
+    for i, line in ipairs(rest_lines) do
+        if line:match("^%s*%d+ files? changed") then
+            summary_idx = i
+            break
+        end
+    end
+
+    local stat_lines, summary_line, detail_lines = {}, nil, {}
+    if summary_idx then
+        for i = 1, summary_idx - 1 do stat_lines[#stat_lines + 1] = rest_lines[i] end
+        summary_line = rest_lines[summary_idx]
+        for i = summary_idx + 1, #rest_lines do detail_lines[#detail_lines + 1] = rest_lines[i] end
+    else
+        stat_lines = rest_lines
+    end
+    trim_empty_edges(stat_lines)
+    trim_empty_edges(detail_lines)
+
+    local status_by_path = {}
+    for _, line in ipairs(detail_lines) do
+        local fname = line:match("^%s*create mode%s+%d+%s+(.+)$")
+        if fname then status_by_path[fname] = "GitSignsAdd" end
+        fname = line:match("^%s*delete mode%s+%d+%s+(.+)$")
+        if fname then status_by_path[fname] = "GitSignsDelete" end
+    end
+
+    for _, line in ipairs(stat_lines) do
+        local row = push(line)
+        local bar = line:find(" | ", 1, true)
+        if bar then
+            local path = vim.trim(line:sub(1, bar - 1))
+            local path_hl = status_by_path[path]
+            if path_hl and path ~= "" then
+                local path_start = line:find("%S") - 1
+                mark(row, path_start, path_start + #path, path_hl)
+            end
+            local col = bar + 3
+            while col <= #line do
+                local ch = line:sub(col, col)
+                if ch == "+" or ch == "-" then
+                    local start_col = col - 1
+                    while col <= #line and line:sub(col, col) == ch do col = col + 1 end
+                    mark(row, start_col, col - 1, ch == "+" and "GitSignsAdd" or "GitSignsDelete")
+                else
+                    col = col + 1
+                end
+            end
+        end
+    end
+
+    if summary_line then
+        if #stat_lines > 0 then push("") end
+        local row = push(summary_line)
+        local init = 1
+        while true do
+            local s, e = summary_line:find("%d+", init)
+            if not s then break end
+            mark(row, s - 1, e, "Number")
+            init = e + 1
+        end
+    end
+
+
+    while #lines > 0 and lines[#lines] == "" do table.remove(lines) end
+    return { lines = lines, marks = marks, hash = hash }
+end
+
+local function git_log_stat_preview(ctx)
+    local commit = ctx and ctx.item and ctx.item.commit
+    if not commit or commit == "" then
+        return Snacks.picker.preview.none(ctx)
+    end
+    local previewers = ctx.picker.opts.previewers or {}
+    local width = math.max(40, vim.api.nvim_win_get_width(ctx.win) - 4)
+    local cmd = { "git", "--no-pager" }
+    vim.list_extend(cmd, previewers.git and previewers.git.args or {})
+    vim.list_extend(cmd, {
+        "show",
+        "--stat",
+        "--summary",
+        "--pretty=format:%x1e%h%x1f%D%x1f%an <%ae>%x1f%ad%x1f%B%x1f",
+        "--date=short",
+        "--decorate=short",
+        "--abbrev-commit",
+        "--color=never",
+        "--no-show-signature",
+        "--no-ext-diff",
+        "--first-parent",
+        "--stat-width=" .. width,
+        commit,
+    })
+    local result = vim.system(cmd, { text = true, cwd = ctx.item.cwd or ctx.picker.opts.cwd }):wait()
+    if result.code ~= 0 then
+        ctx.preview:notify("git show failed: " .. vim.trim((result.stderr or "") .. (result.stdout or "")), "error")
+        return
+    end
+    local parsed = parse_git_log_stat(result.stdout or "")
+    ctx.preview:reset()
+    local buf = ctx.preview.win.buf
+    ctx.preview:set_title("commit " .. (parsed.hash or commit))
+    ctx.preview:set_lines(parsed.lines)
+    ctx.preview:highlight({ ft = "git" })
+    vim.api.nvim_buf_clear_namespace(buf, git_log_stat_ns, 0, -1)
+    for _, m in ipairs(parsed.marks) do
+        vim.api.nvim_buf_set_extmark(buf, git_log_stat_ns, m.row, m.col, {
+            end_col = m.end_col,
+            hl_group = m.hl,
+        })
+    end
+end
+
 local log_config = {
     auto_close = false,
     actions = log_actions,
+    -- Parent preview shows commit metadata + diffstat only. File-level patches
+    -- remain available through <C-o> (files_from_ref uses the git_show preview).
+    preview = git_log_stat_preview,
     -- Huge commits freeze the UI for seconds under the default fancy renderer
     -- (unbounded extmark render of full `git show`). Syntax highlight renders
     -- the same output in milliseconds.
