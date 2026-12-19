@@ -19,12 +19,12 @@ return {
                 "html-lsp",
                 "lemminx",
                 "lua-language-server",
-                "pyrefly",
                 "ruff",
                 "superhtml",
                 "taplo",
                 "terraform-ls",
                 "tsc",
+                "ty",
                 "yaml-language-server",
                 "zk",
                 -- Formatters / Linters / DAP

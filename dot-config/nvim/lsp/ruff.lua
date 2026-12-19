@@ -33,8 +33,8 @@ return {
   root_markers = { 'pyproject.toml', 'ruff.toml', '.ruff.toml', '.git' },
   init_options = {
     settings = {
-      showSyntaxErrors = false,
-      -- lint 켜짐. pyrefly 중복 kind는 lua/LSP/ui.lua에서 필터.
+      showSyntaxErrors = false, -- syntax 진단은 ty가 소유
+      -- lint 켜짐. ty와 겹치는 진단은 lsp/ty.lua 에디터 설정에서 처리.
       lint = { enable = true },
       organizeImports = true,
       fixAll = false,

@@ -34,12 +34,12 @@ return {
                 "html",
                 "lemminx",
                 "lua_ls",
-                "pyrefly",
                 "ruff",
                 "superhtml",
                 "taplo",
                 "terraformls",
                 "tsc",
+                "ty",
                 "yamlls",
                 "zk",
             })
