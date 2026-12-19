@@ -83,20 +83,19 @@ function M.get_git_branch()
         return "no git" -- Git 저장소가 아니면 빈 문자열 반환
     end
 
-    -- 현재 Git 브랜치를 가져옴
-    local handle = io.popen("git branch --show-current 2>/dev/null")
-    if not handle then return "git error" end
-
-    local branch = handle:read("*a")
-    if not branch then
-        handle:close()
-        return "git error"
+    local function git_output(args)
+        local result = vim.system(args, { cwd = vim.fn.getcwd(), text = true }):wait()
+        if result.code ~= 0 then return nil end
+        local out = vim.trim(result.stdout or "")
+        return out ~= "" and out or nil
     end
 
-    handle:close()
+    local branch = git_output({ "git", "symbolic-ref", "--quiet", "--short", "HEAD" })
+    if branch then return " " .. branch end
 
-    -- 줄바꿈 제거하고 브랜치 이름 반환
-    return " " .. branch:gsub("%s+", "")
+    local hash = git_output({ "git", "rev-parse", "--short", "HEAD" })
+    if hash then return " detached " .. hash end
+    return " detached"
 end
 
 function M.get_cwd()

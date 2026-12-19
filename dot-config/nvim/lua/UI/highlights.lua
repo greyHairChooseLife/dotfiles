@@ -56,6 +56,9 @@ local template = [[
   highlight FugitiveNormal guibg=$bg_note
   highlight FugitiveEOB guifg=$bg_note
   highlight FugitiveFoldColumn guifg=$bg_note
+  highlight FugitivePushedOff guifg=$comment gui=NONE
+  highlight FugitivePushedMismatch guifg=$red_hot gui=bold
+  highlight FugitivePushedMismatchOff guifg=$red_active gui=NONE
 
 
   " MEMO:: NvimTree
