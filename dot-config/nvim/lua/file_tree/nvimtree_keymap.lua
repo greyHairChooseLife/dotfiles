@@ -4,6 +4,8 @@ local M = {}
 
 M.nvim_tree_on_attach = function(bufnr)
     local api = require("nvim-tree.api")
+    local preview = require("file_tree.preview")
+    preview.setup(bufnr)
     local function opts(desc) return { desc = "nvim-tree: " .. desc, buffer = bufnr, noremap = true, silent = true, nowait = true } end
 
     -- put some default mappings here
@@ -84,7 +86,10 @@ M.nvim_tree_on_attach = function(bufnr)
     map("n", "bD", api.marks.bulk.trash, opts("Trash Bookmarked"))
     map("n", "bmv", api.marks.bulk.move, opts("Move Bookmarked"))
     map("n", "<BS>", api.node.navigate.parent_close, opts("Close Directory"))
-    map("n", "p", api.node.navigate.parent, opts("Parent Directory"))
+    map("n", "p", function()
+        local node = api.tree.get_node_under_cursor()
+        preview.toggle(node, bufnr)
+    end, opts("Preview in Float"))
 
     map("n", "cp", api.node.navigate.git.prev_recursive, opts("git prev"))
     map("n", "cn", api.node.navigate.git.next_recursive, opts("git next"))

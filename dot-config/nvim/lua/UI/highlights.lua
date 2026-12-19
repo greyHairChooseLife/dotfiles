@@ -84,6 +84,9 @@ local template = [[
   highlight NvimTreeOpenedHL guifg=$orange gui=italic,underline
   highlight NvimTreeIndentMarker guifg=$tree_blue
   highlight NvimTreeEOB guifg=$bg_tree
+  " MEMO:: NvimTree preview float
+  highlight NvimTreePreviewNormal guibg=$bg guifg=$fg_body
+  highlight NvimTreePreviewBorder guifg=$orange guibg=$bg
 
 
   " MEMO:: Vimwiki
