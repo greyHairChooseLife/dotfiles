@@ -208,6 +208,7 @@ AUR_PKGS=(
     wifitui
     wkhtmltopdf-bin
     xbanish
+    xdg-desktop-portal-termfilechooser
     ytdl
     aws-session-manager-plugin
     tree-sitter-cli-github-bin

@@ -66,5 +66,6 @@ dotfiles/
 | `notif` | dunst 알림 히스토리를 rofi 목록으로 (`rofi-notif`) |
 | `menu` | rofi 모드 메뉴 단일 진입점 (`rofi-menu`) |
 | `study-english` | 사전 조회 (`dictionary`) + 학습 노트 생성 참고 구현 |
+| `file-picker` | XDG Desktop Portal FileChooser를 yazi로 (`xdg-desktop-portal-termfilechooser`) |
 
 feature 안에서 다른 feature의 helper를 쓰면 안 된다. 공용이면 `features/base`로 올린다.
