@@ -69,7 +69,7 @@ map({ "n", "v" }, "i", function()
         vim.cmd("normal ggO") -- oil 버퍼의 첫 줄로 이동, 한 줄 띄우고
         -- 그 자리에 가상 텍스트로 현재 oil path를 표시한다.
         local buf = vim.api.nvim_get_current_buf()
-        local modified_path = string.gsub(path, "^/home/sy", "~")
+        local modified_path = vim.fn.fnamemodify(path, ":~")
         -- vim.api.nvim_buf_set_virtual_text(buf, 0, 0, { { modified_path .. "/..", "NvimTreeRootFolder" } }, {})
 
         vim.api.nvim_buf_set_extmark(buf, vim.api.nvim_create_namespace("nvimtree_virtual_text"), 0, 0, {

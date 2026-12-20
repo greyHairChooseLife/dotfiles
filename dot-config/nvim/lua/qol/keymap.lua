@@ -3,6 +3,12 @@ local map = vim.keymap.set
 local opt = { noremap = true, silent = true }
 local wk_map = utils.wk_map
 
+-- kime이 한글 입력 상태일 때 영문 레이아웃으로 되돌린다.
+-- 외부 프로세스 동기 실행을 피하기 위해 비동기로 띄운다.
+local function switch_kime_to_english()
+    vim.system({ "xdotool", "key", "Escape" })
+end
+
 -- MEMO:: 이거 없으면 일부 터미널에서 한글 입력시 문제가 발생한다.
 -- (의도) "저는 오늘 저녁으로 김치를 먹었습니다."
 -- (결과) "저 는오 늘저녁으 로김치 를먹었습니다."
@@ -93,7 +99,7 @@ map({ "i", "c" }, "gq", function()
 end, { noremap = true })
 map({ "i", "c" }, ";ㅓ<Space>", function()
     vim.api.nvim_input("<Esc>") -- 실제 <Esc> 입력을 강제 실행
-    os.execute("xdotool key Escape") -- 영어 입력 모드로 전환 (kime에 ESC 입력 보내기), keyboard layout to English
+    switch_kime_to_english()
 end, { noremap = true })
 -- jk or kj as well
 map({ "i", "c" }, "jk", function()
@@ -104,26 +110,26 @@ map({ "i", "c" }, "kj", function()
 end, { noremap = true })
 map({ "i", "c" }, "ㅓㅏ", function()
     vim.api.nvim_input("<Esc>") -- 실제 <Esc> 입력을 강제 실행
-    os.execute("xdotool key Escape") -- 영어 입력 모드로 전환 (kime에 ESC 입력 보내기), keyboard layout to English
+    switch_kime_to_english()
 end, { noremap = true })
 map({ "i", "c" }, "ㅏㅓ", function()
     vim.api.nvim_input("<Esc>") -- 실제 <Esc> 입력을 강제 실행
-    os.execute("xdotool key Escape") -- 영어 입력 모드로 전환 (kime에 ESC 입력 보내기), keyboard layout to English
+    switch_kime_to_english()
 end, { noremap = true })
 map("n", "ㅗ", function()
-    os.execute("xdotool key Escape") -- 영어 입력 모드로 전환 (kime에 ESC 입력 보내기), keyboard layout to English
+    switch_kime_to_english()
     vim.api.nvim_input("h")
 end, opt)
 map("n", "ㅓ", function()
-    os.execute("xdotool key Escape") -- 영어 입력 모드로 전환 (kime에 ESC 입력 보내기), keyboard layout to English
+    switch_kime_to_english()
     vim.api.nvim_input("j")
 end, opt)
 map("n", "ㅏ", function()
-    os.execute("xdotool key Escape") -- 영어 입력 모드로 전환 (kime에 ESC 입력 보내기), keyboard layout to English
+    switch_kime_to_english()
     vim.api.nvim_input("k")
 end, opt)
 map("n", "ㅣ", function()
-    os.execute("xdotool key Escape") -- 영어 입력 모드로 전환 (kime에 ESC 입력 보내기), keyboard layout to English
+    switch_kime_to_english()
     vim.api.nvim_input("l")
 end, opt)
 

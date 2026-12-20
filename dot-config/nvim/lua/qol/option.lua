@@ -19,7 +19,6 @@ opt.guicursor = table.concat({
 
 -- General editor settings
 opt.modeline = false
-opt.mouse = ""
 opt.clipboard = "unnamedplus"
 opt.undofile = true -- 세션 종료 후에도 undo 유지, Atone에서 이력 확인
 local undodir = vim.fn.stdpath("state") .. "/undo"
@@ -79,6 +78,7 @@ opt.splitbelow = true
 -- Indentation settings
 opt.expandtab = true
 opt.autoindent = true
+-- 기본 2칸. 파일타입별 ftplugin에서 4칸 등으로 오버라이드한다.
 opt.tabstop = 2
 opt.shiftwidth = 2
 

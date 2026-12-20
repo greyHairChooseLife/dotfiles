@@ -56,7 +56,7 @@ return {
                         "-style={ \
                           IndentWidth: 4, \
                           TabWidth: 4, \
-                          UseTab: Never, \
+                          UseTab: ForIndentation, \
                           BreakBeforeBraces: Allman, \
                           AccessModifierOffset: 0, \
                           IndentAccessModifiers: true, \

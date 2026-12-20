@@ -7,8 +7,8 @@ vim.api.nvim_create_autocmd("BufUnload", {
     end,
 })
 
--- Successful commits update a ref (HEAD.lock etc.) after the commit editor
--- closes. nvim-tree watches these files, but git/fugitive print the commit
+-- Successful commits update a ref (HEAD.lock etc.) and staging updates the
+-- index. git/fugitive print the commit
 -- summary afterwards, which opens a hit-enter prompt. Neovim postpones screen
 -- redraws until that prompt is dismissed, so the refreshed tree stays invisible
 -- until the next key press. Reload the tree and dismiss that prompt so the git
@@ -51,14 +51,17 @@ local function watch_git_dir(root)
     if not event or not timer then return end
     watchers[git_dir] = true
 
-    local ref_files = {
+    local watched_files = {
         ["HEAD"] = true,
         ["HEAD.lock"] = true,
         ["packed-refs"] = true,
         ["packed-refs.lock"] = true,
+        -- staging/unstaging은 index를 갱신한다 (fugitive :Git add 등 포함)
+        ["index"] = true,
+        ["index.lock"] = true,
     }
     event:start(git_dir, {}, vim.schedule_wrap(function(err, filename)
-        if err or not filename or not ref_files[filename] then return end
+        if err or not filename or not watched_files[filename] then return end
         timer:stop()
         timer:start(100, 0, vim.schedule_wrap(reload_nvim_tree))
     end))

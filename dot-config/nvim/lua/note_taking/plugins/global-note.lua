@@ -75,7 +75,9 @@ return {
                     }):wait()
 
                     if git_root.code ~= 0 then
-                        vim.notify(err or "Not a git repository.\r\n\r\npath: " .. vim.uv.cwd(), vim.log.levels.WARN)
+                        local err_msg = (git_root.stderr or ""):gsub("%s+$", "")
+                        if err_msg == "" then err_msg = "Not a git repository." end
+                        vim.notify(err_msg .. "\r\n\r\npath: " .. vim.uv.cwd(), vim.log.levels.WARN)
                         return nil
                     end
 
@@ -117,7 +119,9 @@ return {
                     }):wait()
 
                     if git_root.code ~= 0 then
-                        vim.notify(err or "No git managed.\r\n\r\npath: " .. vim.uv.cwd(), vim.log.levels.WARN)
+                        local err_msg = (git_root.stderr or ""):gsub("%s+$", "")
+                        if err_msg == "" then err_msg = "No git managed." end
+                        vim.notify(err_msg .. "\r\n\r\npath: " .. vim.uv.cwd(), vim.log.levels.WARN)
                         return nil
                     end
 

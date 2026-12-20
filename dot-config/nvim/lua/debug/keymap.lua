@@ -1,59 +1,56 @@
 local wk_map = require("utils").wk_map
 
-local dap = require("dap")
-local dapui = require("dapui")
-
 wk_map({
     ["<Space>d"] = {
         group = "Debug",
         order = { "b", "B", "c", "l", "h", "H", "i", "O", "j", "f", "q", "t", "v" },
         ["b"] = {
-            function() dap.toggle_breakpoint() end,
+            function() require("dap").toggle_breakpoint() end,
             desc = "Toggle breakpoint",
             mode = "n",
         },
         ["B"] = {
-            function() dap.clear_breakpoints() end,
+            function() require("dap").clear_breakpoints() end,
             desc = "clear Breakpoint",
             mode = "n",
         },
         ["c"] = {
-            function() dap.continue() end,
+            function() require("dap").continue() end,
             desc = "Continue/Start",
             mode = "n",
         },
         ["l"] = {
-            function() dap.step_over() end,
+            function() require("dap").step_over() end,
             desc = "Step over",
             mode = "n",
         },
         ["h"] = {
-            function() dap.step_back() end,
+            function() require("dap").step_back() end,
             desc = "Step back",
             mode = "n",
         },
         ["H"] = {
-            function() dap.reverse_continue() end,
+            function() require("dap").reverse_continue() end,
             desc = "Reverse continue",
             mode = "n",
         },
         ["i"] = {
-            function() dap.step_into() end,
+            function() require("dap").step_into() end,
             desc = "Step into",
             mode = "n",
         },
         ["O"] = {
-            function() dap.step_out() end,
+            function() require("dap").step_out() end,
             desc = "Step out",
             mode = "n",
         },
         ["j"] = {
-            function() dap.run_to_cursor() end,
+            function() require("dap").run_to_cursor() end,
             desc = "Jump to Cursor",
             mode = "n",
         },
         ["f"] = {
-            function() dap.focus_frame() end,
+            function() require("dap").focus_frame() end,
             desc = "Focus Frame",
             mode = "n",
         },
@@ -64,7 +61,7 @@ wk_map({
         },
         ["t"] = {
             function()
-                dapui.toggle()
+                require("dapui").toggle()
                 vim.bo.readonly = false
                 vim.bo.modifiable = true
             end,
@@ -83,8 +80,8 @@ wk_map({
 })
 
 -- vim.keymap.set('n', '<Space>dl', dap.run_last)
-vim.keymap.set("n", "<C-p>", dap.up)
-vim.keymap.set("n", "<C-n>", dap.down)
+vim.keymap.set("n", "<C-p>", function() require("dap").up() end)
+vim.keymap.set("n", "<C-n>", function() require("dap").down() end)
 vim.keymap.set("n", "<Space>dV", "<cmd>DapVirtualTextToggle<cr>")
 
 -- vim.keymap.set('n', ',br', function()

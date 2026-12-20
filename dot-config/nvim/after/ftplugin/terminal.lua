@@ -16,7 +16,7 @@ vim.keymap.set("t", "<A-]>", [[<C-\><C-n>gt]], { noremap = true, silent = true, 
 vim.keymap.set("t", "<A-[>", [[<C-\><C-n>gT]], { noremap = true, silent = true, buffer = true })
 for i = 1, 9 do
     -- 숫자에 따른 탭 이동 (1gt, 2gt, ..., 9gt)
-    vim.keymap.set("t", "<A-" .. i .. ">", [[<C-\><C-n>]] .. i .. [[gt]], { noremap = true, silent = true })
+    vim.keymap.set("t", "<A-" .. i .. ">", [[<C-\><C-n>]] .. i .. [[gt]], { buffer = true, noremap = true, silent = true })
 end
 -- FOCUS WINDOW
 vim.keymap.set("t", "<A-h>", "<Cmd>wincmd h<CR>", { buffer = true })
