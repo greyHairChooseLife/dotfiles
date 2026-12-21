@@ -11,18 +11,7 @@ vim.keymap.set("t", "<A-t>", NewTab, { buffer = true })
 vim.keymap.set("t", "<A-r>", RenameCurrentTab, { buffer = true })
 vim.keymap.set("t", "<A-C-]>", MoveTabRight, { buffer = true })
 vim.keymap.set("t", "<A-C-[>", MoveTabLeft, { buffer = true })
--- FOCUS TABS
-vim.keymap.set("t", "<A-]>", [[<C-\><C-n>gt]], { noremap = true, silent = true, buffer = true })
-vim.keymap.set("t", "<A-[>", [[<C-\><C-n>gT]], { noremap = true, silent = true, buffer = true })
-for i = 1, 9 do
-    -- 숫자에 따른 탭 이동 (1gt, 2gt, ..., 9gt)
-    vim.keymap.set("t", "<A-" .. i .. ">", [[<C-\><C-n>]] .. i .. [[gt]], { buffer = true, noremap = true, silent = true })
-end
--- FOCUS WINDOW
-vim.keymap.set("t", "<A-h>", "<Cmd>wincmd h<CR>", { buffer = true })
-vim.keymap.set("t", "<A-j>", "<Cmd>wincmd j<CR>", { buffer = true })
-vim.keymap.set("t", "<A-k>", "<Cmd>wincmd k<CR>", { buffer = true })
-vim.keymap.set("t", "<A-l>", "<Cmd>wincmd l<CR>", { buffer = true })
+-- FOCUS TABS: normal mode only (global mappings)
 -- MOVE WINDOW PtSITION
 vim.keymap.set("t", "<A-H>", "<Cmd>WinShift left<CR>", { buffer = true })
 vim.keymap.set("t", "<A-J>", "<Cmd>WinShift down<CR>", { buffer = true })

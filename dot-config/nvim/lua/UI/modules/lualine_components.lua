@@ -12,7 +12,6 @@ M.colors = {
     git_add = p.git_add,
     git_change = p.git_change,
     git_delete = p.warp,
-    greenbg = p.green,
     purple = p.purple,
     orange = p.orange,
     orange_deep = p.orange_deep,
@@ -205,28 +204,25 @@ function M.fill_color2(fgColor, bgColor, left, right, padding)
     }
 end
 
--- Terminal name chip: filled on the active window, muted term_bg chip when inactive
-local function terminal_name()
-    return TerminalDisplayName()
-end
-
+-- Terminal statusline is an empty bar in the terminal background: the name lives
+-- in the winbar only.
 M.my_terminal = {
     filetypes = { "terminal" },
     sections = {
         lualine_a = {
             {
-                terminal_name,
-                color = { bg = M.colors.greenbg, fg = M.colors.fg_on_chip, gui = "bold" },
-                padding = { left = 2, right = 2 },
+                function() return string.rep(" ", vim.api.nvim_win_get_width(0)) end,
+                color = { bg = M.colors.term_bg, fg = M.colors.term_bg },
+                padding = { left = 0, right = 0 },
             },
         },
     },
     inactive_sections = {
         lualine_a = {
             {
-                terminal_name,
-                color = { bg = M.colors.term_bg, fg = M.colors.greenbg, gui = "bold,italic" },
-                padding = { left = 2, right = 2 },
+                function() return string.rep(" ", vim.api.nvim_win_get_width(0)) end,
+                color = { bg = M.colors.term_bg, fg = M.colors.term_bg },
+                padding = { left = 0, right = 0 },
             },
         },
     },
