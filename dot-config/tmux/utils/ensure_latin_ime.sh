@@ -22,6 +22,10 @@ sock="${XDG_RUNTIME_DIR:-/tmp}/kime-indicator.sock"
 command -v xdotool >/dev/null 2>&1 || exit 0
 command -v nc >/dev/null 2>&1 || exit 0
 
+# Rapid pane switches must not run two toggles at once.
+exec 9>"${XDG_RUNTIME_DIR:-/tmp}/ensure_latin_ime.lock"
+flock -n 9 || exit 0
+
 read_category() {
     nc -U -w1 "$sock" 2>/dev/null | od -An -tu1 | tr -d ' \n'
 }
