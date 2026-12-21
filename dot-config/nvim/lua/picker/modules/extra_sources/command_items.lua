@@ -22,6 +22,24 @@ local M = {}
 ---@field range? boolean visual 호출 시 선택 행에만 적용
 ---@field eg? { before: string, after: string } 전후 예시
 
+local function generate_password()
+    local result = vim.system(
+        { "sh", "-c", "LC_ALL=C tr -dc 'A-Za-z0-9!@#$%^&*()' < /dev/urandom | head -c 20; echo" },
+        { text = true }
+    ):wait()
+    if result.code ~= 0 then
+        vim.notify("Password generation failed: " .. (result.stderr or ""), vim.log.levels.ERROR)
+        return
+    end
+    local password = vim.trim(result.stdout or "")
+    if password == "" then
+        vim.notify("Password generation failed: empty output", vim.log.levels.ERROR)
+        return
+    end
+    local line = vim.fn.line(".")
+    vim.api.nvim_buf_set_lines(0, line, line, false, { password })
+end
+
 ---@type CommandItem[]
 M.items = {
     -- config
@@ -149,6 +167,13 @@ M.items = {
         cmd = "%!grep -o '[0-9]\\+'",
         range = true,
         eg = { before = "a12b\ncd34", after = "12\n34" },
+    },
+
+    -- etc
+    {
+        desc = "Generate password",
+        cat = "etc",
+        fn = function(_) generate_password() end,
     },
 }
 
