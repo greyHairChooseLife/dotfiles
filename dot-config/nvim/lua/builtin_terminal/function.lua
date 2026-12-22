@@ -471,6 +471,8 @@ function NewTermInCurrentWindow()
     vim.cmd("term")
 end
 
+local float_win
+
 function TermNavigate(direction)
     local terms = {}
     for _, buf in ipairs(vim.api.nvim_list_bufs()) do
@@ -500,6 +502,9 @@ function TermNavigate(direction)
         idx = direction == "prev" and 1 or #terms
     end
 
+    -- in the float window, replace its buffer even when the target
+    -- terminal is also visible in a split underneath
+    local is_float = float_win ~= nil and vim.api.nvim_win_is_valid(float_win) and current_win == float_win
     local step = direction == "prev" and -1 or 1
     for _ = 1, #terms do
         idx = ((idx - 1 + step) % #terms) + 1
@@ -511,7 +516,7 @@ function TermNavigate(direction)
                 break
             end
         end
-        if not visible then
+        if not visible or is_float then
             vim.api.nvim_win_set_buf(current_win, buf)
             utils.print_in_time("  Term .. [" .. idx .. "/" .. #terms .. "]", 1.5)
             return
@@ -519,7 +524,6 @@ function TermNavigate(direction)
     end
 end
 
-local float_win
 local float_last_buf
 
 local function float_config()
