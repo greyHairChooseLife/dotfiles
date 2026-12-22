@@ -127,6 +127,11 @@ ai() {
     fi
 }
 
+# pi-bolt 확장 업데이트 후 재컴파일 (self update 후에도 pi-bolt compile 필요)
+aiu() {
+    command pi-bolt update --extensions && command pi-bolt compile
+}
+
 # Search
 alias sg='ast-grep'
 alias sgs='sg_fzf_search'
