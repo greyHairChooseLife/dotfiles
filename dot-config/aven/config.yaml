@@ -124,6 +124,12 @@ project:
       project: job-search
       paths:
         - /home/sy/Documents/job-wiki
+    # aven-managed project path mapping
+    - workspace_id: ET86H1QPYKXFHGHY
+      workspace: side-projects
+      project: ai-powered-expense-recorder
+      paths:
+        - /home/sy/P/ai-powered-expense-recorder
 agent:
   task_intake:
     command: pi
