@@ -3,11 +3,14 @@
 #
 #   on      use the Bluetooth keyboard: disable the built-in one, clear keymap remap
 #   off     use the built-in keyboard: enable it, apply keymap remap
-#              (LCTL -> Alt_L, LALT -> Caps_Lock, CAPS -> Control_L)
+#              (LCTL -> Alt_L, LALT -> Alt_L, CAPS -> Control_L)
+#              The XTEST device gets the same map, so fake modifier events
+#              use core keycodes XTEST reads the same way.
 #   toggle  flip based on the built-in keyboard's current state (notifies via dunst)
 set -u
 
 DEVICE_NAME="AT Translated Set 2 keyboard"
+XTEST_NAME="Virtual core XTEST keyboard"
 SUPPORTED_HOSTS="sy-Lenovo-ideapad cbpm-laptop sy-x390"
 XKB_DIR="$(dirname "$(readlink -f "$0")")/../xkb"
 
@@ -30,24 +33,57 @@ internal_enabled() {
     xinput list-props "$DEVICE_NAME" 2>/dev/null | grep -q "Device Enabled.*1$"
 }
 
-apply_internal_keymap() {
-    local id="$1"
+xtest_id() {
+    xinput list --id-only "$XTEST_NAME" 2>/dev/null || true
+}
 
-    setxkbmap -print |
-        sed '/xkb_symbols/{s|include "\([^"]*\)"|include "\1+btkb(internal)"|}' |
-        xkbcomp -w 0 -I"$XKB_DIR" -i "$id" - "$DISPLAY"
+# Apply the current core keymap to device $1. With suffix $2 (for example
+# "+btkb(internal)") the remap is included; with an empty suffix the stock
+# core map is applied unchanged.
+apply_keymap() {
+    local id="$1" suffix="$2"
+
+    if [ -n "$suffix" ]; then
+        setxkbmap -print |
+            sed "/xkb_symbols/{s|include \"\([^\"]*\)\"|include \"\1${suffix}\"|}" |
+            xkbcomp -w 0 -I"$XKB_DIR" -i "$id" - "$DISPLAY"
+    else
+        setxkbmap -print |
+            xkbcomp -w 0 -i "$id" - "$DISPLAY"
+    fi
+}
+
+clear_caps_lock() {
+    # No key on the internal keyboard emits Caps_Lock, so a lock latched
+    # before this remap (or on the Bluetooth keyboard) cannot be turned
+    # off from it. Send Caps_Lock via XTEST, whose stock keymap maps
+    # <CAPS> to Caps_Lock, to toggle it off. The caller restores that
+    # stock map on XTEST before calling this, then re-applies the remap.
+    local i
+    command -v xdotool >/dev/null || return 0
+    for i in $(seq 1 5); do
+        xset q 2>/dev/null | grep -Eq 'Caps Lock:[[:space:]]*on' || return 0
+        xdotool keydown Caps_Lock
+        sleep 0.1
+        xdotool keyup Caps_Lock
+        sleep 0.1
+    done
 }
 
 bt_on() {
+    local xtest=""
+
     echo "Bluetooth 키보드를 사용합니다."
     xinput disable "$DEVICE_NAME"
     setxkbmap -option
+    xtest=$(xtest_id)
+    [ -n "$xtest" ] && apply_keymap "$xtest" ""
     echo "  - 내장 키보드       : off"
     echo "  - 키맵 remap        : off"
 }
 
 bt_off() {
-    local id="" i
+    local id="" xtest="" i
 
     echo "내장 키보드를 사용합니다."
     xinput enable "$DEVICE_NAME"
@@ -63,12 +99,24 @@ bt_off() {
         return 1
     fi
 
+    xtest=$(xtest_id)
+
     for i in $(seq 1 10); do
-        apply_internal_keymap "$id"
+        apply_keymap "$id" "+btkb(internal)"
         sleep 0.01
     done
+    if [ -n "$xtest" ]; then
+        apply_keymap "$xtest" ""
+    fi
+    clear_caps_lock
+    if [ -n "$xtest" ]; then
+        for i in $(seq 1 10); do
+            apply_keymap "$xtest" "+btkb(internal)"
+            sleep 0.01
+        done
+    fi
     echo "  - 내장 키보드       : on"
-    echo "  - 키맵 remap        : on (LCTL->Alt, LALT->CapsLck, CAPS->Ctrl)"
+    echo "  - 키맵 remap        : on (LCTL->Alt, LALT->Alt, CAPS->Ctrl)"
 }
 
 supported_host || exit 1

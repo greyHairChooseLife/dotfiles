@@ -32,10 +32,15 @@ read_category() {
 
 # Hangul is 1. Re-read after the key so a dropped event is retried; the cap keeps
 # a stale read from toggling twice and landing back on Hangul.
+# Never use --clearmodifiers here: this runs while tmux switch keys are still
+# held, and releasing a held Ctrl sends its core keycode (66, the remapped
+# Caps position) through XTEST, whose stock map reads 66 as Caps_Lock. That
+# latched Caps Lock on. A modifier held during the first try only delays the
+# toggle to a retry after it is released.
 attempt=0
 while [ "$attempt" -lt 3 ]; do
     [ "$(read_category)" = "1" ] || break
-    xdotool key --clearmodifiers Hangul || break
+    xdotool key Hangul || break
     sleep 0.15
     attempt=$((attempt + 1))
 done

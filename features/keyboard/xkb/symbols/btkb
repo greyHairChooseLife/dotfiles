@@ -1,12 +1,11 @@
 // Keymap applied to the built-in keyboard while it is the active keyboard.
-// Left Ctrl -> Alt, left Alt -> Caps Lock, Caps Lock -> Ctrl.
+// Left Ctrl -> Alt, left Alt -> Alt, Caps Lock -> Ctrl. No Caps Lock key.
 partial modifier_keys
 xkb_symbols "internal" {
     replace key <LCTL> { [ Alt_L ] };
-    replace key <LALT> { [ Caps_Lock ] };
+    replace key <LALT> { [ Alt_L ] };
     replace key <CAPS> { [ Control_L ], type[group1] = "ONE_LEVEL" };
 
-    modifier_map Mod1    { <LCTL> };
-    modifier_map Lock    { <LALT> };
+    modifier_map Mod1    { <LCTL>, <LALT> };
     modifier_map Control { <CAPS> };
 };
