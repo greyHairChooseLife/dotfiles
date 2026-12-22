@@ -11,6 +11,10 @@ set -u
 
 : "${HOME:=/home/sy}"
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+# Without SHELL, nvim in the resume window picks &shell=sh, so terminals
+# opened inside it land on an interactive /bin/sh instead of zsh.
+: "${SHELL:=/bin/zsh}"
+export SHELL
 export DISPLAY="${DISPLAY:-:0}"
 export XAUTHORITY="${XAUTHORITY:-$HOME/.Xauthority}"
 # ghostty is a GTK app: without the session bus it opens a window and then
