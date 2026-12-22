@@ -188,9 +188,16 @@ local log_actions = {
         end)
     end,
     view_in_diffview = function(picker)
-        local select = picker:current().commit
-        local args = select .. "^!"
-        vim.cmd("DiffviewOpen " .. args)
+        local item = picker:current()
+        local select = item and item.commit
+        if not select or select == "" then
+            Snacks.notify.warn("No commit under cursor", { title = "Snacks Picker" })
+            return
+        end
+        -- the picker input runs in insert mode; leave it before Diffview
+        -- takes focus so its nomodifiable panels do not raise E21 on keys
+        vim.cmd.stopinsert()
+        vim.cmd("DiffviewOpen " .. select .. "^!")
     end,
     rebase_interactively = function(picker)
         local item = picker:current()
