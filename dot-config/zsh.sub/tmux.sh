@@ -1,6 +1,5 @@
 export TMUX_CONFIG_DIR="$HOME/.config/tmux"
 export TMUX_PLUGIN_DIR="$HOME/.local/bin/tmux/plugins"
-export TMUX_RESURRECT_DIR="$HOME/.local/state/tmux-resurrects/"
 export TMUXP_CONFIGDIR="$HOME/.config/tmuxp"
 
 alias t='tmux'
