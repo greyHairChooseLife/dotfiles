@@ -97,8 +97,8 @@ alias cw='create_action_worktree_tmux_window'
 # run multi-line commands in the clipboard
 alias R='xclip -selection clipboard -o | bash'
 
-alias ai='pi'
-alias aie='pi --no-session'
+# alias ai='pi'  # Pi-Bolt 테스트 중 잠시 비활성화 (ai는 아래 pi-bolt 함수)
+alias aie='ai --no-session'
 # pi 실행 중 pane 배경색 변경
 pi() {
     if [ -n "$TMUX" ]; then
@@ -110,6 +110,19 @@ pi() {
 
     if [ -n "$TMUX" ]; then
         # command tmux set -p -t "$TMUX_PANE" @mytitle ""
+        command tmux select-pane -t "$TMUX_PANE" -P 'bg=#000000'
+    fi
+}
+
+# pi-bolt 실행 중 pane 배경색 변경 (공식 pi와 ~/.pi/agent 공유)
+ai() {
+    if [ -n "$TMUX" ]; then
+        command tmux select-pane -t "$TMUX_PANE" -P 'bg=#18181e'
+    fi
+
+    command pi-bolt "$@"
+
+    if [ -n "$TMUX" ]; then
         command tmux select-pane -t "$TMUX_PANE" -P 'bg=#000000'
     fi
 }

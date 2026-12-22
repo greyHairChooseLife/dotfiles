@@ -76,7 +76,7 @@ export default function (pi: ExtensionAPI) {
         return;
       }
 
-      const command = `pi --session ${id}`;
+      const command = `ai --session ${id}`;
       platformCopy(command);
 
       clearStatus(ctx);
