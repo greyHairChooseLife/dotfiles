@@ -180,12 +180,33 @@ async function loadLiveBundle(): Promise<any | undefined> {
   return undefined;
 }
 
+// Pi's loader resolves the package name to Pi's own pi-tui module in both
+// the bundled official CLI and Pi-Bolt's compiled binary, where no chunk
+// files exist on disk (verified by a probe extension whose patch markers
+// rendered in both). Try that first and keep the chunk-file search above
+// as a fallback for installs where the name does not reach the live class.
+async function loadLiveModules(): Promise<any[]> {
+  const mods: any[] = [];
+  try {
+    const mod: any = await import("@earendil-works/pi-tui");
+    if (typeof mod?.Markdown?.prototype?.render === "function") mods.push(mod);
+  } catch {
+    // Fall through to the chunk search.
+  }
+  const live = await loadLiveBundle();
+  if (live && !mods.includes(live)) mods.push(live);
+  return mods;
+}
+
 // ── Code block background ─────────────────────────────────
 
 export default async function () {
-  const live = await loadLiveBundle();
-  const Markdown = live?.Markdown;
-  if (typeof Markdown?.prototype?.render !== "function") {
+  const liveMods = await loadLiveModules();
+  const markdownClasses = new Set<any>();
+  for (const mod of liveMods) {
+    if (typeof mod?.Markdown?.prototype?.render === "function") markdownClasses.add(mod.Markdown);
+  }
+  if (markdownClasses.size === 0) {
     console.error("[codeblock-theme] Could not reach the running Markdown class. Extension disabled.");
     return;
   }
@@ -200,11 +221,16 @@ export default async function () {
   const INLINE_PAD = " ";
 
   let visibleWidth: (s: string) => number = (s) => Array.from(stripAnsi(s)).length;
-  try {
-    const utils: any = await import(pathToFileURL(TUI_UTILS).href);
-    if (typeof utils?.visibleWidth === "function") visibleWidth = utils.visibleWidth;
-  } catch {
-    // Keep the local fallback.
+  const namedUtils = liveMods.find((m) => typeof m?.visibleWidth === "function");
+  if (namedUtils) {
+    visibleWidth = namedUtils.visibleWidth;
+  } else {
+    try {
+      const utils: any = await import(pathToFileURL(TUI_UTILS).href);
+      if (typeof utils?.visibleWidth === "function") visibleWidth = utils.visibleWidth;
+    } catch {
+      // Keep the local fallback.
+    }
   }
 
   // ── Line builders ───────────────────────────────────────
@@ -234,15 +260,55 @@ export default async function () {
     return line.slice(0, tail.index) + tail[1].slice(excess) + tail[2];
   }
 
-  function buildFenceLine(padX: number, contentW: number, lang: string, outerBg: string): string {
+  // A fence is a run of 3+ backticks/tildes after a visible prefix of
+  // margin spaces, list continuation spaces, and blockquote borders
+  // ("│ " per nesting level). Everything before the run is the prefix.
+  function parseFence(plain: string) {
+    let i = 0;
+    while (i < plain.length && (plain[i] === " " || plain[i] === "│")) i++;
+    const ch = plain[i];
+    if (ch !== "`" && ch !== "~") return undefined;
+    let j = i;
+    while (j < plain.length && plain[j] === ch) j++;
+    if (j - i < 3) return undefined;
+    return { prefixWidth: visibleWidth(plain.slice(0, i)), char: ch, runLen: j - i, rest: plain.slice(j) };
+  }
+
+  // Raw substring spanning visible columns [from, to), keeping escapes in
+  // that range so the prefix keeps its original styling (e.g. quote border).
+  function rawVisibleSlice(line: string, from: number, to: number): string {
+    let out = "";
+    let col = 0;
+    let i = 0;
+    while (i < line.length && col < to) {
+      if (line[i] === "\x1b") {
+        const m = /^\x1b\[[0-9;]*[a-zA-Z]|^\x1b\][^\x07]*\x07/.exec(line.slice(i));
+        if (m) {
+          if (col >= from) out += m[0];
+          i += m[0].length;
+          continue;
+        }
+      }
+      const ch = String.fromCodePoint(line.codePointAt(i)!);
+      if (col >= from) out += ch;
+      col += visibleWidth(ch);
+      i += ch.length;
+    }
+    return out;
+  }
+
+  function buildFenceLine(padX: number, contentW: number, lang: string, outerBg: string, prefixRaw: string, prefixW: number): string {
     // Backticks stay hidden; the language badge is right-aligned with a small inset.
+    // The original prefix (list continuation / quote border) stays at the
+    // left of the shaded rectangle, so the fence aligns with the code lines.
     const label = "```";
     const inset = 1;
-    const name = lang.slice(0, Math.max(0, contentW - label.length - inset));
-    const gap = " ".repeat(Math.max(0, contentW - label.length - name.length - (name ? inset : 0)));
+    const avail = Math.max(1, contentW - prefixW);
+    const name = lang.slice(0, Math.max(0, avail - label.length - inset));
+    const gap = " ".repeat(Math.max(0, avail - label.length - name.length - (name ? inset : 0)));
     const pad = name ? " ".repeat(inset) : "";
     const badge = name ? FG_LANG + name + RESET_FG : "";
-    const inner = BG + FG_HIDE + label + RESET_FG + gap + badge + pad + RESET_BG;
+    const inner = BG + prefixRaw + FG_HIDE + label + RESET_FG + gap + badge + pad + RESET_BG;
     return wrapMargins(inner, padX, outerBg);
   }
 
@@ -255,7 +321,7 @@ export default async function () {
     const leadEsc = /^(?:\x1b\[[0-9;]*m)*/.exec(stripped)?.[0] ?? "";
     const rest = stripped.slice(leadEsc.length);
     const lead = Math.min(padX, leadingSpaces(rest));
-    const body = rest.slice(lead).replace(/ +$/, "");
+    const body = leadEsc + rest.slice(lead).replace(/ +$/, "");
     const fill = " ".repeat(Math.max(0, contentW - visibleWidth(body)));
     return wrapMargins(BG + body + fill + RESET_BG, padX, outerBg);
   }
@@ -263,24 +329,45 @@ export default async function () {
   function withCodeBlockBackground(lines: string[], padX: number, width: number, paintInline: boolean): string[] {
     const contentW = Math.max(1, width - padX * 2);
     const out: string[] = [];
-    let inBlock = false;
+    let openFence: { char: string; runLen: number; prefixWidth: number } | undefined;
 
     for (const line of lines) {
       // Strip color/bg escapes before measuring the margin: a user-message line
-      // starts with a background escape, not with its leading spaces. Detect the
-      // fence after all leading whitespace, so fences nested in a list item
-      // (indented past padX) are found too.
+      // starts with a background escape, not with its leading spaces. A fence
+      // is a run of 3+ backticks/tildes after a prefix of spaces and quote
+      // borders, so fences nested in lists or blockquotes are found too.
       const plain = stripAnsi(line);
-      const body = plain.slice(leadingSpaces(plain));
-      const isFence = body.startsWith("```") || body.startsWith("~~~");
+      const fence = parseFence(plain);
+      const prefixBeyond = (prefixWidth: number) => Math.max(0, prefixWidth - padX);
+      const fenceLine = (lang: string) =>
+        buildFenceLine(
+          padX,
+          contentW,
+          lang,
+          leadingBg(line),
+          rawVisibleSlice(line, padX, fence!.prefixWidth),
+          prefixBeyond(fence!.prefixWidth),
+        );
 
-      if (isFence && !inBlock) {
-        inBlock = true;
-        out.push(buildFenceLine(padX, contentW, body.slice(3).trim(), leadingBg(line)));
-      } else if (isFence && inBlock) {
-        inBlock = false;
-        out.push(buildFenceLine(padX, contentW, "", leadingBg(line)));
-      } else if (inBlock) {
+      if (fence && !openFence) {
+        openFence = { char: fence.char, runLen: fence.runLen, prefixWidth: fence.prefixWidth };
+        const lang = fence.rest.trim().split(/\s+/)[0] ?? "";
+        out.push(fenceLine(lang));
+      } else if (
+        fence &&
+        openFence &&
+        fence.char === openFence.char &&
+        fence.runLen >= openFence.runLen &&
+        fence.rest.trim() === "" &&
+        fence.prefixWidth === openFence.prefixWidth
+      ) {
+        // Closing fences render at the opening prefix width, with no info
+        // text. Fence-like code content sits deeper (past the code indent),
+        // carries info text, or uses a shorter run than a longer outer
+        // fence, so it stays code instead of closing the block early.
+        out.push(fenceLine(""));
+        openFence = undefined;
+      } else if (openFence) {
         out.push(buildCodeLine(line, padX, contentW));
       } else if (paintInline) {
         // Inline code: paint the span, pad it, and restore the background the
@@ -304,20 +391,22 @@ export default async function () {
   // wrapper the previous run installed — stay alive in the ESM cache. Restore
   // the pristine render before wrapping, so a reload installs the current logic
   // instead of leaving the stale wrapper in place.
-  const proto = Markdown.prototype as any;
   const ORIGINAL = Symbol.for("pi.codeblock-theme.original");
-  proto[ORIGINAL] ??= proto.render;
+  for (const MarkdownClass of markdownClasses) {
+    const proto = MarkdownClass.prototype as any;
+    proto[ORIGINAL] ??= proto.render;
 
-  const origRender = proto[ORIGINAL];
-  proto.render = function (this: any, width: number): string[] {
-    const rendered: string[] = origRender.call(this, width);
-    // Only the user-message component builds Markdown with a background style;
-    // assistant answers pass `undefined` and must keep plain inline code.
-    const paintInline = Boolean(this.defaultTextStyle?.bgColor);
-    try {
-      return withCodeBlockBackground(rendered, this.paddingX ?? 1, width, paintInline);
-    } catch {
-      return rendered;
-    }
-  };
+    const origRender = proto[ORIGINAL];
+    proto.render = function (this: any, width: number): string[] {
+      const rendered: string[] = origRender.call(this, width);
+      // Only the user-message component builds Markdown with a background style;
+      // assistant answers pass `undefined` and must keep plain inline code.
+      const paintInline = Boolean(this.defaultTextStyle?.bgColor);
+      try {
+        return withCodeBlockBackground(rendered, this.paddingX ?? 1, width, paintInline);
+      } catch {
+        return rendered;
+      }
+    };
+  }
 }
