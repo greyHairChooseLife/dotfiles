@@ -116,6 +116,19 @@ map({ "i", "c" }, "ㅏㅓ", function()
     vim.api.nvim_input("<Esc>") -- 실제 <Esc> 입력을 강제 실행
     switch_kime_to_english()
 end, { noremap = true })
+-- Terminal mode: <C-c>/<Esc> would be sent to the job, so exit with <C-\><C-n>.
+-- Defer the IME switch until terminal mode has actually been left, otherwise
+-- the xdotool Escape could still reach the job.
+map("t", "jk", "<C-\\><C-n>", { noremap = true })
+map("t", "kj", "<C-\\><C-n>", { noremap = true })
+map("t", "ㅓㅏ", function()
+    vim.cmd.stopinsert()
+    vim.defer_fn(switch_kime_to_english, 50)
+end, { noremap = true })
+map("t", "ㅏㅓ", function()
+    vim.cmd.stopinsert()
+    vim.defer_fn(switch_kime_to_english, 50)
+end, { noremap = true })
 map("n", "ㅗ", function()
     switch_kime_to_english()
     vim.api.nvim_input("h")
