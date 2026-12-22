@@ -420,7 +420,9 @@ function M.gq(bufnr, winid)
 
     if is_buflisted and not bufname_empty and not excluded_filetype and not excluded_buftype then
         if #vim.fn.getbufinfo({ buflisted = 1 }) == 1 then
-            if utils.tree:is_visible() then
+            if is_terminal and not utils.is_last_window() then
+                vim.api.nvim_buf_delete(bufnr, { force = true })
+            elseif utils.tree:is_visible() then
                 M.gQ()
             else
                 vim.cmd("q")

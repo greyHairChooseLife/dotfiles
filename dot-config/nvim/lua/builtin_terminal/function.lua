@@ -91,29 +91,6 @@ local function proc_stat_fields(pid)
     return vim.split(rest, "%s+")
 end
 
--- True when a foreground process group other than the shell owns the tty.
--- An idle shell prompt has tpgid == shell pgrp and is not considered busy.
-function TerminalJobRunning(buf)
-    buf = (buf == nil or buf == 0) and vim.api.nvim_get_current_buf() or buf
-    if not vim.api.nvim_buf_is_valid(buf) or vim.bo[buf].buftype ~= "terminal" then
-        return false
-    end
-    local id = vim.b[buf].terminal_job_id
-    if not id then
-        return false
-    end
-    local ok, pid = pcall(vim.fn.jobpid, id)
-    if not ok or pid == 0 then
-        return false
-    end
-    local fields = proc_stat_fields(pid)
-    if not fields or #fields < 6 then
-        return false
-    end
-    local pgrp, tpgid = fields[3], fields[6]
-    return tpgid ~= "0" and tpgid ~= pgrp
-end
-
 -- /proc files report size 0, so read a fixed window instead of fstat().size
 local function proc_args(pid)
     local fd = vim.uv.fs_open("/proc/" .. pid .. "/cmdline", "r", 0)
@@ -128,18 +105,6 @@ local function proc_args(pid)
     return vim.split((data:gsub("%z+$", "")), "%z")
 end
 
-local function proc_args_of(buf)
-    local id = vim.b[buf] and vim.b[buf].terminal_job_id
-    if not id then
-        return nil
-    end
-    local ok, pid = pcall(vim.fn.jobpid, id)
-    if not ok or pid == 0 then
-        return nil
-    end
-    return proc_args(pid)
-end
-
 -- Only a bare shell (`:term`) counts as a named terminal. Commands such as
 -- `bash -c ...` (fzf pickers) stay unnamed so they do not enter the
 -- `Term: ` buffer set.
@@ -150,6 +115,49 @@ local function is_plain_shell_args(args)
     local base = vim.fn.fnamemodify((args[1]:gsub("^-", "")), ":t")
     local known = { sh = true, bash = true, zsh = true, fish = true, dash = true, ksh = true }
     return known[base] == true or base == vim.fn.fnamemodify((vim.o.shell:gsub("^-", "")), ":t")
+end
+
+-- True when the terminal job cannot be closed without losing work.
+-- A bare shell is busy only when a foreground process group other than the
+-- shell owns the tty; an idle shell prompt has tpgid == shell pgrp.
+-- A non-shell job launched directly with jobstart {term=true} (pi-bolt,
+-- yazi) is its own foreground application: tpgid == its pgrp both while
+-- busy and while waiting for prompt input, so it always counts as running.
+function TerminalJobRunning(buf)
+    buf = (buf == nil or buf == 0) and vim.api.nvim_get_current_buf() or buf
+    if not vim.api.nvim_buf_is_valid(buf) or vim.bo[buf].buftype ~= "terminal" then
+        return false
+    end
+    local id = vim.b[buf].terminal_job_id
+    if not id then
+        return false
+    end
+    local ok, pid = pcall(vim.fn.jobpid, id)
+    if not ok or pid == 0 then
+        return false
+    end
+    local args = proc_args(pid)
+    if args and not is_plain_shell_args(args) then
+        return true
+    end
+    local fields = proc_stat_fields(pid)
+    if not fields or #fields < 6 then
+        return false
+    end
+    local pgrp, tpgid = fields[3], fields[6]
+    return tpgid ~= "0" and tpgid ~= pgrp
+end
+
+local function proc_args_of(buf)
+    local id = vim.b[buf] and vim.b[buf].terminal_job_id
+    if not id then
+        return nil
+    end
+    local ok, pid = pcall(vim.fn.jobpid, id)
+    if not ok or pid == 0 then
+        return nil
+    end
+    return proc_args(pid)
 end
 
 -- /proc is not always ready when TermOpen fires, so retry briefly until the
