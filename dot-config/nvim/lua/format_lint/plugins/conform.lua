@@ -7,7 +7,7 @@ return {
             formatters_by_ft = {
                 lua = { "stylua", stop_after_first = true },
                 http = { "kulala" },
-                html = { "superhtml", stop_after_first = true },
+                html = { "prettierd", "superhtml", stop_after_first = true },
                 css = { "biome" },
                 javascript = { "biome", "prettierd", "prettier", stop_after_first = true },
                 typescript = { "biome", "prettierd", "prettier", stop_after_first = true },
