@@ -92,7 +92,8 @@ tp() {
 }
 
 tm.1_title() {
-    local name="${1:-$(ps -o comm= -p "$PPID")}"
+    local name="${*:-$(ps -o comm= -p "$PPID")}"
+    name=$(printf '%s' "$name" | sed -E 's/[[:space:]]+/ /g; s/^ | $//g')
     # [ -n "$TMUX" ] && tmux set -p @mytitle "$name"
     [ -n "$TMUX" ] && tmux set -p -t "$TMUX_PANE" @mytitle "$name"
 }
