@@ -385,6 +385,28 @@ vim.api.nvim_create_autocmd("FileType", {
     end,
 })
 
+-- 'timeoutlen' is global-only and Terminal mode mappings (jk/kj to leave
+-- Terminal mode) use it, not 'ttimeoutlen'. Lower it only while Terminal mode
+-- is active so typing a lone j or k does not wait the full timeout.
+local saved_timeoutlen
+vim.api.nvim_create_autocmd("TermEnter", {
+    group = augroup,
+    callback = function()
+        saved_timeoutlen = vim.o.timeoutlen
+        vim.o.timeoutlen = 70
+    end,
+})
+
+vim.api.nvim_create_autocmd("TermLeave", {
+    group = augroup,
+    callback = function()
+        if saved_timeoutlen then
+            vim.o.timeoutlen = saved_timeoutlen
+            saved_timeoutlen = nil
+        end
+    end,
+})
+
 local function refresh_buffer_windows(ev)
     for _, win in ipairs(windows_showing(ev.buf)) do
         refresh_terminal_window(win)
