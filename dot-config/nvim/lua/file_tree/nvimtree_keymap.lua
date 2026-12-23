@@ -154,6 +154,14 @@ M.nvim_tree_on_attach = function(bufnr)
             filepath = node.absolute_path,
         })
     end, opts("Open Float"))
+    map("n", "Y", function()
+        local node = api.tree.get_node_under_cursor()
+        local path = node.absolute_path
+        if not path or path == "" then
+            path = api.tree.get_cwd() or vim.fn.getcwd()
+        end
+        OpenFloatWithCommand({ "yazi", path })
+    end, opts("Open Yazi in Float"))
 end
 
 return M

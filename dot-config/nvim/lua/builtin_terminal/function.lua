@@ -685,3 +685,29 @@ function ToggleFloatTerm()
     end
 end
 
+-- Run a command (e.g. yazi) in a one-shot float terminal; closing the
+-- float on TermClose only, independent of the ToggleFloatTerm shell float.
+function OpenFloatWithCommand(cmd)
+    local buf = vim.api.nvim_create_buf(false, true)
+    local win = vim.api.nvim_open_win(buf, true, float_config())
+    local job = vim.fn.jobstart(cmd, { term = true })
+    if job <= 0 then
+        vim.notify("Failed to start terminal: " .. table.concat(cmd, " "), vim.log.levels.ERROR)
+        vim.api.nvim_win_close(win, true)
+        vim.api.nvim_buf_delete(buf, { force = true })
+        return
+    end
+    ApplyTerminalWindow(win)
+    vim.api.nvim_create_autocmd("TermClose", {
+        group = augroup,
+        buffer = buf,
+        once = true,
+        callback = function()
+            if vim.api.nvim_win_is_valid(win) then
+                vim.api.nvim_win_close(win, false)
+            end
+        end,
+    })
+    vim.cmd.startinsert()
+end
+
