@@ -35,6 +35,7 @@
     "extensions/misc/auto-approve-toggle.ts",
     "extensions/misc/thinking-level.ts",
     "extensions/misc/prompt-picker.ts",
+    "extensions/misc/one-line-tools.ts",
     "extensions/nvim-context.ts",
     "extensions/tool-output-fzf/index.ts"
   ],
