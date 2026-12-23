@@ -95,9 +95,9 @@ function SearchWithBrowser()
     end
 
     local encoded_text = utils.url_encode(selected)
-    local search_url = "--app=https://www.google.com/search?q=" .. encoded_text
+    local search_url = "https://www.google.com/search?q=" .. encoded_text
 
-    vim.fn.system("brave " .. search_url)
+    vim.fn.system("firefox-developer-edition --new-window " .. search_url)
 
     -- 이런것도 가능하다. xdg-open으로 열기!
     -- vim.ui.open(search_url2)

@@ -81,15 +81,15 @@ bindsym XF86PowerOff exec ~/.local/bin/btkb toggle
 # Start Applications
 bindsym $mod+Ctrl+b exec terminal -e 'bmenu'
 ##bindsym $mod+F2 exec palemoon google-chrome-stable
-bindsym $mod+F2 exec brave
+bindsym $mod+F2 exec firefox-developer-edition
 bindsym $mod+F3 exec pcmanfm
 # bindsym $mod+Mod1+3 exec pcmanfm
-bindsym $mod+Mod1+1 exec --no-startup-id "brave --app=$(xclip -o -selection clipboard)"
-bindsym $mod+Mod1+2 exec brave
+bindsym $mod+Mod1+1 exec --no-startup-id "firefox-developer-edition --new-window $(xclip -o -selection clipboard)"
+bindsym $mod+Mod1+2 exec firefox-developer-edition
 # bindsym $mod+Mod1+3 exec --no-startup-id "brave --app=https://www.figma.com/files/recents"
-bindsym $mod+Mod1+3 exec --no-startup-id "brave --app=https://gemini.google.com/app"
-bindsym $mod+Mod1+4 exec --no-startup-id "brave --app=https://www.figma.com/design/pOEeRKwSk30FQEsKEuO4MW/%EC%97%B0%EC%8A%B5%EC%9E%A5?node-id=24-2"
-bindsym $mod+Mod1+5 exec --no-startup-id "brave --app=https://notebooklm.google.com"
+bindsym $mod+Mod1+3 exec --no-startup-id "firefox-developer-edition --new-window https://gemini.google.com/app"
+bindsym $mod+Mod1+4 exec --no-startup-id "firefox-developer-edition --new-window https://www.figma.com/design/pOEeRKwSk30FQEsKEuO4MW/%EC%97%B0%EC%8A%B5%EC%9E%A5?node-id=24-2"
+bindsym $mod+Mod1+5 exec --no-startup-id "firefox-developer-edition --new-window https://notebooklm.google.com"
 
 
 # bindsym $mod+F3 exec ranger
@@ -483,7 +483,7 @@ exec --no-startup-id feh --bg-fill ~/Pictures/bg/wallpaper.jpg; sleep 1; picom -
 exec_always --no-startup-id fix_xcursor
 exec --no-startup-id xbanish
 exec --no-startup-id dunst
-exec --no-startup-id brave
+exec --no-startup-id firefox-developer-edition
 exec --no-startup-id kime
 exec --no-startup-id flameshot
 exec --no-startup-id warpd # normal 모드만 사용. Super+; 진입.

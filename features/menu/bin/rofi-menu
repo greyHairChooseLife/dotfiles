@@ -13,7 +13,7 @@ set -uo pipefail
 
 ME="$(readlink -f "$0")"
 NOTIF="$HOME/.local/bin/rofi-notif"
-BROWSER="${BROWSER:-brave}"
+BROWSER="${BROWSER:-firefox-developer-edition}"
 
 open_search() {
     local query="$1" base="https://www.google.com/search?q=" url browser

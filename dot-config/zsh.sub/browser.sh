@@ -1,17 +1,17 @@
 # alias browser='google-chrome'
-alias browser='brave'
+alias browser='firefox-developer-edition'
 
 google() {
-    browser --app="https://www.google.com/search?q=$1"
+    browser --new-window "https://www.google.com/search?q=$1"
     exit
 }
 youtube() {
     if [ -z "$1" ]; then
-        browser --app="https://www.youtube.com"
+        browser --new-window "https://www.youtube.com"
         exit
     fi
 
-    browser --app="https://www.youtube.com/results?search_query=$1"
+    browser --new-window "https://www.youtube.com/results?search_query=$1"
     exit
 }
 pacsearch() {
@@ -20,50 +20,50 @@ pacsearch() {
     exit
 }
 figma() {
-    browser --app="https://www.figma.com/files/recents"
+    browser --new-window "https://www.figma.com/files/recents"
     exit
 }
 excalidraw() {
-    browser --app="https://excalidraw.com/"
+    browser --new-window "https://excalidraw.com/"
     exit
 }
 alias xc='excalidraw'
 discord() {
-    browser --app="https://discord.com/channels/1071395189219938354/1071395190016843912"
+    browser --new-window "https://discord.com/channels/1071395189219938354/1071395190016843912"
     exit
 }
 
 google_gmail() {
-    browser --app="https://www.gmail.com"
+    browser --new-window "https://www.gmail.com"
     exit
 }
 google_calendar() {
-    browser --app="https://calendar.google.com/calendar/u/0/r/month"
+    browser --new-window "https://calendar.google.com/calendar/u/0/r/month"
     exit
 }
 google_drive() {
-    browser --app="https://drive.google.com/drive/my-drive"
+    browser --new-window "https://drive.google.com/drive/my-drive"
     exit
 }
 google_tasks() {
-    browser --app="https://tasks.google.com/embed/?origin=https://calendar.google.com"
+    browser --new-window "https://tasks.google.com/embed/?origin=https://calendar.google.com"
     exit
 }
 google_keep() {
-    browser --app="https://keep.google.com"
+    browser --new-window "https://keep.google.com"
     exit
 }
 google_docs_new() {
-    browser --app="https://docs.new"
+    browser --new-window "https://docs.new"
     exit
 }
 google_sheet_new() {
-    # browser --app="https://sheet.new"
-    browser --app="https://docs.google.com/spreadsheets/u/0/"
+    # browser --new-window "https://sheet.new"
+    browser --new-window "https://docs.google.com/spreadsheets/u/0/"
     exit
 }
 google_notebooklm() {
-    browser --app="https://notebooklm.google.com/"
+    browser --new-window "https://notebooklm.google.com/"
     exit
 }
 
@@ -95,11 +95,11 @@ G_services() {
             # 'All Services'가 선택되면 모든 서비스를 실행
             for key in "${!services[@]}"; do
                 if [[ "${services[$key]}" != "all" ]] && ! [[ "$key" == "-.Docs" || "$key" == "-.Sheet" ]]; then
-                    browser --app="${services[$key]}"
+                    browser --new-window "${services[$key]}"
                 fi
             done
         elif [[ -n "${services[$choice]}" ]]; then
-            browser --app="${services[$choice]}"
+            browser --new-window "${services[$choice]}"
         else
             echo "No valid service selected or invalid option."
         fi

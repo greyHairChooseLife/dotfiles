@@ -308,8 +308,8 @@ end, { desc = "Delete all global marks A-Z" })
 
 vim.keymap.set("n", "gx", function()
     local url = vim.fn.expand("<cfile>")
-    vim.ui.open(url, { cmd = { "brave", "--new-window" } })
-end, { desc = "Open URL in new Brave window" })
+    vim.ui.open(url, { cmd = { "firefox-developer-edition", "--new-window" } })
+end, { desc = "Open URL in new Firefox window" })
 
 -- Open path with yazi in a new Alacritty window
 local function open_with_yazi(path)
