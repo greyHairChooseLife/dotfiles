@@ -2,8 +2,9 @@ local utils = require("utils")
 
 local NAME_PREFIX = "Term: "
 -- terminal winbar: 4-cell gutter padding (3 number digits + 1 gap), then the
--- terminal name without the `Term: ` prefix. The picker preview keeps it empty.
-local TERMINAL_WINBAR = "%#TermWinBar#    %#TermWinBarName#  %{v:lua.TerminalDisplayName()}  %#TermWinBar# "
+-- terminal name chip, then the Normal mode label at the right edge. The picker
+-- preview keeps it empty.
+local TERMINAL_WINBAR = "%#TermWinBar#    %#TermWinBarName#  %{v:lua.TerminalDisplayName()}  %#TermWinBar#%=%#TermModeLabel#%{v:lua.TerminalModeLabel()}  "
 local TERM_WINHIGHLIGHT = "Normal:TerminalNormal,NormalNC:TerminalNormal,NormalFloat:TerminalNormal,FoldColumn:TerminalSignColumn,SignColumn:TerminalSignColumn,EndOfBuffer:TerminalEOB,LineNr:TerminalLineNr,CursorLineNr:TerminalLineNr,FloatBorder:TerminalFloatBorder"
 local TERM_SIGNCOLUMN = "no"
 local TERM_NUMBER = true
@@ -208,6 +209,16 @@ function TerminalDisplayName()
     return (buf_basename(buf):gsub("^%d+:", ""))
 end
 
+-- Right-aligned winbar label, shown only when the terminal window is in Normal
+-- mode (`n` outside a terminal, `nt`/`ntT` in Terminal-Normal mode).
+function TerminalModeLabel()
+    local mode = vim.api.nvim_get_mode().mode
+    if mode == "n" or mode:sub(1, 2) == "nt" then
+        return "- Normal mode -"
+    end
+    return ""
+end
+
 -- Fixed 4-cell number column: 3 right-aligned digits + 1 gap, wrap past 999
 function TerminalLineNumber()
     local n = vim.v.lnum
@@ -403,6 +414,15 @@ vim.api.nvim_create_autocmd("TermLeave", {
         if saved_timeoutlen then
             vim.o.timeoutlen = saved_timeoutlen
             saved_timeoutlen = nil
+        end
+    end,
+})
+
+vim.api.nvim_create_autocmd("ModeChanged", {
+    group = augroup,
+    callback = function()
+        if vim.bo.buftype == "terminal" then
+            vim.cmd("redrawstatus")
         end
     end,
 })
