@@ -40,7 +40,135 @@ local M = {}
 -- end
 
 -- MEMO: GIT
--- ref(커밋 해시 또는 stash@{n})에 포함된 파일 목록 picker. git_show 프리뷰를 재사용한다.
+local EMPTY_TREE_SHA = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+
+local function git_first_parent(cwd, ref)
+    local r = vim.system({ "git", "-C", cwd, "rev-parse", "--verify", "--quiet", ref .. "^1" }, { text = true }):wait()
+    local sha = r.code == 0 and vim.trim(r.stdout or "") or ""
+    return sha ~= "" and sha or EMPTY_TREE_SHA
+end
+
+-- ref의 파일 프리뷰. merge 커밋은 기본 combined diff라 clean merge면 비어 보인다.
+-- 첫 부모 대비 diff로 통일한다 (merge, root, stash 모두 같은 규칙).
+local function git_ref_file_preview(ctx)
+    local item = ctx.item
+    local commit = item and item.commit
+    if not commit or commit == "" then
+        return Snacks.picker.preview.none(ctx)
+    end
+    local previewers = ctx.picker.opts.previewers or {}
+    local terminal = previewers.diff and previewers.diff.style == "terminal" or false
+    local cmd = { "git" }
+    if not terminal then cmd[#cmd + 1] = "--no-pager" end
+    vim.list_extend(cmd, previewers.git and previewers.git.args or {})
+    vim.list_extend(cmd, { "show", "--diff-merges=first-parent", commit })
+    local pathspec = item.files or item.file
+    if pathspec then
+        cmd[#cmd + 1] = "--"
+        if type(pathspec) == "table" then
+            vim.list_extend(cmd, pathspec)
+        else
+            cmd[#cmd + 1] = pathspec
+        end
+    end
+    return Snacks.picker.preview.cmd(cmd, ctx, { ft = not terminal and "git" or nil })
+end
+
+-- git object 1개의 내용 라인. 없으면(추가된 파일의 이전 버전 등) nil, binary면 플레이스홀더.
+local function git_blob_lines(cwd, ref, path)
+    local r = vim.system({ "git", "-C", cwd, "show", ref .. ":" .. path }, { text = true }):wait()
+    if r.code ~= 0 then return nil end
+    local out = r.stdout or ""
+    if out:find("\0", 1, true) then return { "(binary file)" } end
+    if out == "" then return {} end
+    local lines = vim.split(out:gsub("\r\n", "\n"), "\n", { plain = true })
+    if lines[#lines] == "" then table.remove(lines) end
+    return lines
+end
+
+local function git_renamed_from(cwd, parent, ref, path)
+    local r = vim.system({ "git", "-C", cwd, "diff", "--name-status", "-z", "--find-renames", "--diff-filter=R", parent, ref }, { text = true }):wait()
+    if r.code ~= 0 then return nil end
+    local f = vim.split(r.stdout or "", "\0", { plain = true })
+    for i = 1, #f - 2, 3 do
+        if f[i]:match("^R") and f[i + 2] == path then return f[i + 1] end
+    end
+end
+
+local function short_ref(ref)
+    if ref == EMPTY_TREE_SHA then return "empty" end
+    if ref:match("^%x+$") then return ref:sub(1, 7) end
+    return ref
+end
+
+-- <C-t>: ref의 첫 부모 버전(왼쪽)과 ref 버전(오른쪽)을 새 탭 tmp_diff에서 비교한다.
+-- picker는 닫지 않는다. 탭을 닫으면 원래 탭의 picker로 복귀한다.
+local function open_git_ref_diff_tab(cwd, ref, path)
+    local parent = git_first_parent(cwd, ref)
+    local before_path = git_renamed_from(cwd, parent, ref, path) or path
+    local before = git_blob_lines(cwd, parent, before_path)
+    local after = git_blob_lines(cwd, ref, path)
+    if not before and not after then
+        Snacks.notify.warn("No blob at " .. ref .. ":" .. path, { title = "Snacks Picker" })
+        return
+    end
+    local ft = vim.filetype.match({ filename = path })
+    local function scratch(label, lines)
+        local buf = vim.api.nvim_create_buf(false, true)
+        vim.bo[buf].buftype = "nofile"
+        vim.bo[buf].swapfile = false
+        vim.bo[buf].bufhidden = "wipe"
+        vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+        vim.bo[buf].modifiable = false
+        if ft then vim.bo[buf].filetype = ft end
+        pcall(vim.api.nvim_buf_set_name, buf, label)
+        return buf
+    end
+    local before_buf = scratch(("tmp_diff:%s:%s"):format(short_ref(parent), before_path), before or {})
+    local after_buf = scratch(("tmp_diff:%s:%s"):format(short_ref(ref), path), after or {})
+
+    -- 전역 gtq(M.gtq)는 탭 이름/탭 수에 따라 창별 gq로 빠져 마지막 창에서 :q로 종료될 수 있다.
+    -- tmp_diff에서는 이름과 무관하게 이 탭의 창만 닫는다. tabclose!와 왼쪽 창부터 닫는 순서는
+    -- markdown 버퍼에서 SIGSEGV(139)를 일으켰으므로, 안전한 qq 경로(오른쪽 창부터, 마지막은 :q)를 그대로 탄다.
+    -- 마지막 탭이면 빈 탭을 먼저 만들어 에디터가 종료되지 않게 한다.
+    local function close_tmp_diff_tab()
+        local tab = vim.api.nvim_get_current_tabpage()
+        local wins = {}
+        for _, w in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
+            if vim.api.nvim_win_get_config(w).relative == "" then wins[#wins + 1] = w end
+        end
+        if #vim.api.nvim_list_tabpages() == 1 then vim.cmd("tabnew") end
+        for i = #wins, 1, -1 do
+            local w = wins[i]
+            if vim.api.nvim_win_is_valid(w) then
+                vim.api.nvim_set_current_win(w)
+                if i == 1 then
+                    vim.cmd("q")
+                else
+                    pcall(vim.api.nvim_win_close, w, false)
+                end
+            end
+        end
+    end
+    for _, buf in ipairs({ before_buf, after_buf }) do
+        vim.keymap.set("n", "gtq", close_tmp_diff_tab, { buffer = buf, silent = true, desc = "tmp_diff 탭 닫기" })
+    end
+
+    vim.cmd("tabnew")
+    local empty_buf = vim.api.nvim_get_current_buf()
+    vim.api.nvim_win_set_buf(0, before_buf)
+    if empty_buf ~= before_buf and empty_buf ~= after_buf and vim.api.nvim_buf_is_valid(empty_buf) then
+        vim.api.nvim_buf_delete(empty_buf, { force = true })
+    end
+    vim.cmd("diffthis")
+    vim.cmd("rightbelow vsplit")
+    vim.api.nvim_win_set_buf(0, after_buf)
+    vim.cmd("diffthis")
+    vim.fn.settabvar(vim.fn.tabpagenr(), "tabname", "tmp_diff")
+end
+
+-- ref(커밋 해시 또는 stash@{n})에 포함된 파일 목록 picker.
+-- 파일 목록은 호출자 args(--diff-merges=first-parent 등)가 결정하고, 프리뷰는 git_ref_file_preview.
 local files_from_ref = function(ref, parent_picker, opts)
     opts = opts or {}
     ref = ref or "HEAD"
@@ -74,7 +202,10 @@ local files_from_ref = function(ref, parent_picker, opts)
     snp.pick({
         source = opts.source or "git_ref_files",
         finder = finder,
-        preview = "git_show",
+        -- <C-t> tmp_diff 탭으로 포커스를 옮길 때 Snacks가 자식 picker를 닫지 않게 한다.
+        -- (부모 git log/stash picker와 동일. 탭을 닫으면 이 picker가 그대로 복귀한다.)
+        auto_close = false,
+        preview = git_ref_file_preview,
         title = (opts.title or "Git Ref Files: ") .. ref,
         layout = child_layout,
         actions = {
@@ -87,25 +218,40 @@ local files_from_ref = function(ref, parent_picker, opts)
                     end)
                 end
             end,
+            open_diff_tab = function(picker)
+                local item = picker:current()
+                local item_ref = item and item.commit
+                local path = item and item.file
+                if not item_ref or item_ref == "" or not path or path == "" then
+                    Snacks.notify.warn("No file under cursor", { title = "Snacks Picker" })
+                    return
+                end
+                -- 부모 <C-t> view_in_diffview와 같은 이유: picker insert 모드 탈출 후 탭 전환
+                vim.cmd.stopinsert()
+                open_git_ref_diff_tab(item.cwd or picker:cwd(), item_ref, path)
+            end,
         },
         win = {
             input = {
                 keys = {
                     ["gq"] = { "quit_and_resume_parent", mode = { "n", "i" }, desc = resume_desc },
                     ["<Esc>"] = { "quit_and_resume_parent", mode = { "n", "i" }, desc = resume_desc },
+                    ["<C-t>"] = { "open_diff_tab", mode = { "n", "i" }, desc = "tmp_diff 탭 (전/후 비교)" },
                 },
             },
             list = {
                 keys = {
                     ["gq"] = { "quit_and_resume_parent", desc = resume_desc },
                     ["<Esc>"] = { "quit_and_resume_parent", desc = resume_desc },
+                    ["<C-t>"] = { "open_diff_tab", desc = "tmp_diff 탭 (전/후 비교)" },
                 },
             },
             preview = {
-                footer_keys = { "gq", "<Esc>" },
+                footer_keys = { "gq", "<Esc>", "<C-t>" },
                 keys = {
                     ["gq"] = { "quit_and_resume_parent", desc = resume_desc },
                     ["<Esc>"] = { "quit_and_resume_parent", desc = resume_desc },
+                    ["<C-t>"] = { "open_diff_tab", desc = "tmp_diff 탭 (전/후 비교)" },
                 },
             },
         },
@@ -183,7 +329,9 @@ local log_actions = {
                 source = "git_commit_files",
                 title = "Git Commit Files: ",
                 resume_desc = "Git Log로 복귀",
-                args = { "diff-tree", "--no-commit-id", "--name-only", "--diff-filter=d", select, "-r" },
+                -- merge는 기본 diff-tree로는 비어 있고 root는 --root가 필요하다.
+                -- --diff-merges=first-parent로 첫 부모 대비 파일 목록으로 통일한다.
+                args = { "diff-tree", "--root", "--diff-merges=first-parent", "--no-commit-id", "--name-only", "--diff-filter=d", select, "-r" },
             })
         end)
     end,
@@ -414,7 +562,7 @@ local function git_log_stat_preview(ctx)
         "--color=never",
         "--no-show-signature",
         "--no-ext-diff",
-        "--first-parent",
+        "--diff-merges=first-parent",
         "--stat-width=" .. width,
         commit,
     })
@@ -442,7 +590,7 @@ local log_config = {
     auto_close = false,
     actions = log_actions,
     -- Parent preview shows commit metadata + diffstat only. File-level patches
-    -- remain available through <C-o> (files_from_ref uses the git_show preview).
+    -- remain available through <C-o> (files_from_ref uses git_ref_file_preview).
     preview = git_log_stat_preview,
     -- Huge commits freeze the UI for seconds under the default fancy renderer
     -- (unbounded extmark render of full `git show`). Syntax highlight renders

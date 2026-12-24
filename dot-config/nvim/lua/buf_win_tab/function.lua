@@ -509,15 +509,22 @@ local function normalize_tabname(name) return (name:gsub("^[%s\238\153\157]+", "
 function M.gtq()
     if require("nvim-tree.api").tree.is_visible() then vim.cmd("NvimTreeClose") end
 
-    local special_tabs = { "History", "Working-Tree", "Diff" }
+    local special_tabs = { "History", "Working-Tree", "Diff", "tmp_diff" }
     local tabname = normalize_tabname(utils.get_current_tabname())
-    if vim.tbl_contains(special_tabs, tabname) then return vim.cmd("tabclose!") end
+    if vim.tbl_contains(special_tabs, tabname) then
+        -- 마지막 탭이면 tabclose!가 E784를 낸다. 빈 탭으로 교체하고 닫아 에디터를 유지한다.
+        if #vim.api.nvim_list_tabpages() > 1 then return vim.cmd("tabclose!") end
+        local cur = vim.fn.tabpagenr()
+        vim.cmd("tabnew")
+        return vim.cmd(cur .. "tabclose!")
+    end
 
     local wins = vim.api.nvim_tabpage_list_wins(0)
     for _, win in ipairs(wins) do
-        if vim.api.nvim_win_is_valid(win) then
+        -- float 창(picker, smear 등)은 탭 닫기 대상에서 제외한다. gq가 마지막 창으로 오인해 :q를 낼 수 있다.
+        if vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_config(win).relative == "" then
             local bufnr = vim.api.nvim_win_get_buf(win)
-            M.gq(bufnr)
+            M.gq(bufnr, win)
         end
     end
 end
