@@ -54,6 +54,18 @@ M.items = {
         eg = { before = '{"name":"a","n":1}', after = '{\n  "name": "a",\n  "n": 1\n}' },
     },
     {
+        desc = "Browse JSON block paths with jq",
+        cat = "view",
+        mode = { "n" },
+        fn = function(_)
+            vim.schedule(function() require("picker.modules.extra_sources.json")() end)
+        end,
+        eg = {
+            before = '"State": { "Status": "running", "Pid": 38005 }',
+            after = "jq paths 목록 picker 표시. Enter 시 항목 값의 원본 위치로 이동",
+        },
+    },
+    {
         desc = "Toggle format-on-save",
         cat = "format",
         mode = { "n", "v" },
