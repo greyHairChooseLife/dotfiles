@@ -74,6 +74,10 @@ customCommands:
       attach: true
       shell: true
       command: 'python3 $HOME/.config/lazydocker/summary.py source container {{ .Container.ID }}'
+    - name: open in browser
+      attach: false
+      shell: true
+      command: 'p=$(docker port {{ .Container.ID }} | head -n 1 | sed "s/.*://"); if [ -n "$p" ]; then xdg-open "http://localhost:$p/"; else dunstify -a lazydocker -u normal -h string:bgcolor:#E5B300 -h string:fgcolor:#00215E -h string:frcolor:#E5B300 "No published port" "{{ .Container.Name }} has no published port"; fi'
     - name: copy container ID
       attach: false
       shell: true
