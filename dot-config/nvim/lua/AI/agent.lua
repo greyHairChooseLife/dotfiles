@@ -4,11 +4,14 @@
 
 local AGENT_NAME = "Term: agent"
 
+-- The diagnostics prompt pairs with the nvim_read_diagnostics tool
+-- in dot-pi/agent/extensions/nvim-context.ts, like #buffer/#tab refs above.
 local registered_prompts = {
     "Explain it for beginner",
     "Explain it for intermediate",
     "Improve readability",
     "Add short, concise comment for intent",
+    "Explain the LSP diagnostics on the selected lines concisely",
 }
 
 -- terminal rename은 cwd 기준 절대경로로 저장되므로 basename으로 비교
@@ -206,7 +209,7 @@ function AgentRun()
     vim.ui.select(registered_prompts, { prompt = "Run with prompt:" }, function(choice)
         if not choice then return end
         if send_to_agent(ref .. " " .. choice, true) then
-            reveal_agent()
+            AgentFocus()
             vim.notify("sent to agent: " .. choice, vim.log.levels.INFO)
         end
     end)
