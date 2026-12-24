@@ -8,10 +8,10 @@
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { Text, truncateToWidth } from "@earendil-works/pi-tui";
+import { Box, Text, truncateToWidth } from "@earendil-works/pi-tui";
 import { homedir } from "node:os";
 
-type Theme = { fg(color: string, text: string): string; bold(text: string): string };
+type Theme = { fg(color: string, text: string): string; bg(color: string, text: string): string; bold(text: string): string };
 
 const STATE_KEY = "__oneLineTools";
 
@@ -49,33 +49,6 @@ class OneLine extends Text {
 		this.lineWidth = width;
 		this.lineOut = raw.trim() === "" ? [] : [truncateToWidth(raw, Math.max(1, width))];
 		return this.lineOut;
-	}
-}
-
-// Gives a component the left margin that the default tool Box would add.
-class Padded {
-	private pad: number;
-	private child: any;
-
-	constructor(child: any, pad: number) {
-		this.child = child;
-		this.pad = Math.max(0, Math.floor(pad));
-	}
-
-	invalidate(): void {
-		this.child?.invalidate?.();
-	}
-
-	handleMouse(event: unknown): unknown {
-		return this.child?.handleMouse?.(event);
-	}
-
-	render(width: number): string[] {
-		const contentWidth = Math.max(1, width - this.pad);
-		const lines = (this.child?.render(contentWidth) ?? []) as string[];
-		if (this.pad === 0) return lines;
-		const margin = " ".repeat(this.pad);
-		return lines.map((line) => truncateToWidth(margin + line, width));
 	}
 }
 
@@ -168,6 +141,18 @@ function resultSize(result: unknown): string {
 	return out;
 }
 
+function bgColor(context: any, isPartial: boolean): string {
+	if (isPartial || context.isPartial) return "toolPendingBg";
+	if (context.isError) return "toolErrorBg";
+	return "toolSuccessBg";
+}
+
+function wrapBox(component: unknown, theme: Theme, color: string, pad: number) {
+	const box = new Box(Math.max(0, Math.floor(pad)), 0, (text: string) => theme.bg(color, text));
+	box.addChild(component as any);
+	return box;
+}
+
 function renderExpandedCall(toolName: string, args: unknown, theme: Theme): Text {
 	const name = theme.fg("toolTitle", theme.bold(toolName));
 	if (!args || typeof args !== "object") return new Text(name, 0, 0);
@@ -203,7 +188,8 @@ export default function (pi: ExtensionAPI) {
 		return {
 			...(base ?? {}),
 			// Self shell drops the default Box padding, so one-line rows do not
-			// have three blank lines between them. Left margin is applied by Padded.
+			// have three blank lines between them. Each row draws its own Box for
+			// the tool background and left margin.
 			renderShell: "self",
 			renderCall(args: unknown, theme: Theme, context: any) {
 				const state = (context.state[STATE_KEY] ??= {}) as LineState;
@@ -219,10 +205,10 @@ export default function (pi: ExtensionAPI) {
 								{ ...context, lastComponent: state.baseCall },
 							);
 							state.baseCall = component;
-							return new Padded(component, pad);
+							return wrapBox(component, theme, bgColor(context, false), pad);
 						} catch {}
 					}
-					return new Padded(renderExpandedCall(toolName, args, theme), pad);
+					return wrapBox(renderExpandedCall(toolName, args, theme), theme, bgColor(context, false), pad);
 				}
 
 				if (context.executionStarted && state.startedAt === undefined) {
@@ -263,7 +249,7 @@ export default function (pi: ExtensionAPI) {
 				}
 
 				const size = !context.isPartial && state.size ? " " + theme.fg("muted", state.size) : "";
-				return new Padded(new OneLine(`${name}${argText} ${status}${size}`), pad);
+				return wrapBox(new OneLine(`${name}${argText} ${status}${size}`), theme, bgColor(context, context.isPartial), pad);
 			},
 			renderResult(result: unknown, options: any, theme: Theme, context: any) {
 				const state = (context.state[STATE_KEY] ??= {}) as LineState;
@@ -296,10 +282,10 @@ export default function (pi: ExtensionAPI) {
 								{ ...context, lastComponent: state.baseResult },
 							);
 							state.baseResult = component;
-							return new Padded(component, pad);
+							return wrapBox(component, theme, bgColor(context, !!options.isPartial), pad);
 						} catch {}
 					}
-					return new Padded(renderExpandedResult(result, theme), pad);
+					return wrapBox(renderExpandedResult(result, theme), theme, bgColor(context, !!options.isPartial), pad);
 				}
 				return new Text("", 0, 0);
 			},
