@@ -3,6 +3,7 @@
  *
  * Collapsed view shows one line per tool call:
  *   tool name, core argument, status (ok / error / running), output length.
+ * Running calls show elapsed time, and the configured timeout when set.
  * Expanded view (ctrl+o) provides the tool's normal renderers.
  */
 
@@ -17,6 +18,10 @@ const STATE_KEY = "__oneLineTools";
 type LineState = {
 	size?: string;
 	scheduled?: boolean;
+	startedAt?: number;
+	interval?: ReturnType<typeof setInterval>;
+	baseCall?: unknown;
+	baseResult?: unknown;
 };
 
 // Text subclass that never wraps: it clips the rendered line to the width.
@@ -47,6 +52,33 @@ class OneLine extends Text {
 	}
 }
 
+// Gives a component the left margin that the default tool Box would add.
+class Padded {
+	private pad: number;
+	private child: any;
+
+	constructor(child: any, pad: number) {
+		this.child = child;
+		this.pad = Math.max(0, Math.floor(pad));
+	}
+
+	invalidate(): void {
+		this.child?.invalidate?.();
+	}
+
+	handleMouse(event: unknown): unknown {
+		return this.child?.handleMouse?.(event);
+	}
+
+	render(width: number): string[] {
+		const contentWidth = Math.max(1, width - this.pad);
+		const lines = (this.child?.render(contentWidth) ?? []) as string[];
+		if (this.pad === 0) return lines;
+		const margin = " ".repeat(this.pad);
+		return lines.map((line) => truncateToWidth(margin + line, width));
+	}
+}
+
 function shortenPath(path: string): string {
 	const home = homedir();
 	if (path === home) return "~";
@@ -68,6 +100,21 @@ function clip(text: string, max = 64): string {
 	const one = text.replace(/\s+/g, " ").trim();
 	if (one.length <= max) return one;
 	return one.slice(0, max - 1) + "…";
+}
+
+function formatDuration(ms: number): string {
+	const seconds = ms / 1000;
+	if (seconds < 60) return `${seconds.toFixed(1)}s`;
+	const totalSeconds = Math.floor(seconds);
+	const minutes = Math.floor(totalSeconds / 60);
+	const remainder = totalSeconds % 60;
+	if (minutes < 60) return `${minutes}m ${remainder}s`;
+	return `${Math.floor(minutes / 60)}h ${minutes % 60}m ${remainder}s`;
+}
+
+function formatTimeout(seconds: number): string {
+	if (seconds < 60) return `${seconds}s`;
+	return formatDuration(seconds * 1000);
 }
 
 function summarize(toolName: string, args: unknown): string {
@@ -155,36 +202,79 @@ export default function (pi: ExtensionAPI) {
 
 		return {
 			...(base ?? {}),
+			// Self shell drops the default Box padding, so one-line rows do not
+			// have three blank lines between them. Left margin is applied by Padded.
+			renderShell: "self",
 			renderCall(args: unknown, theme: Theme, context: any) {
+				const state = (context.state[STATE_KEY] ??= {}) as LineState;
+				const pad = Math.max(0, context.outputPad ?? 0);
+
 				if (context.expanded) {
+					stopTimer(state);
 					if (typeof baseCall === "function") {
 						try {
-							return baseCall(args, theme, context);
+							const component = baseCall(
+								args,
+								theme,
+								{ ...context, lastComponent: state.baseCall },
+							);
+							state.baseCall = component;
+							return new Padded(component, pad);
 						} catch {}
 					}
-					return renderExpandedCall(toolName, args, theme);
+					return new Padded(renderExpandedCall(toolName, args, theme), pad);
 				}
 
-				const state = (context.state[STATE_KEY] ??= {}) as LineState;
+				if (context.executionStarted && state.startedAt === undefined) {
+					state.startedAt = Date.now();
+				}
+				if (context.executionStarted && context.isPartial) {
+					if (!state.interval) {
+						state.interval = setInterval(() => {
+							try {
+								context.invalidate();
+							} catch {}
+						}, 1000);
+						state.interval.unref?.();
+					}
+				} else {
+					stopTimer(state);
+				}
+
 				const name = theme.fg("toolTitle", theme.bold(toolName));
 				const arg = summarize(toolName, args);
 				const argText = arg ? " " + theme.fg("accent", arg) : "";
-				const status = context.isPartial
-					? theme.fg("muted", "running")
-					: context.isError
-						? theme.fg("error", "error")
-						: theme.fg("success", "ok");
+
+				let status: string;
+				if (context.isPartial) {
+					const parts = ["running"];
+					if (state.startedAt !== undefined) {
+						parts.push(formatDuration(Date.now() - state.startedAt));
+					}
+					const timeout = (args as any)?.timeout;
+					if (typeof timeout === "number" && timeout > 0) {
+						parts.push(`of ${formatTimeout(timeout)}`);
+					}
+					status = theme.fg("muted", parts.join(" "));
+				} else if (context.isError) {
+					status = theme.fg("error", "error");
+				} else {
+					status = theme.fg("success", "ok");
+				}
+
 				const size = !context.isPartial && state.size ? " " + theme.fg("muted", state.size) : "";
-				return new OneLine(`${name}${argText} ${status}${size}`);
+				return new Padded(new OneLine(`${name}${argText} ${status}${size}`), pad);
 			},
 			renderResult(result: unknown, options: any, theme: Theme, context: any) {
 				const state = (context.state[STATE_KEY] ??= {}) as LineState;
+				const pad = Math.max(0, context.outputPad ?? 0);
 
 				if (!options.isPartial) {
+					stopTimer(state);
 					const size = resultSize(result);
 					if (state.size !== size) {
 						state.size = size;
-						if (!state.scheduled) {
+						if (!options.expanded && !state.scheduled) {
 							state.scheduled = true;
 							queueMicrotask(() => {
 								state.scheduled = false;
@@ -199,13 +289,27 @@ export default function (pi: ExtensionAPI) {
 				if (options.expanded) {
 					if (typeof baseResult === "function") {
 						try {
-							return baseResult(result, options, theme, context);
+							const component = baseResult(
+								result,
+								options,
+								theme,
+								{ ...context, lastComponent: state.baseResult },
+							);
+							state.baseResult = component;
+							return new Padded(component, pad);
 						} catch {}
 					}
-					return renderExpandedResult(result, theme);
+					return new Padded(renderExpandedResult(result, theme), pad);
 				}
 				return new Text("", 0, 0);
 			},
 		};
 	});
+}
+
+function stopTimer(state: LineState): void {
+	if (state.interval) {
+		clearInterval(state.interval);
+		state.interval = undefined;
+	}
 }
