@@ -39,7 +39,7 @@ local function spawn_agent()
     local win = vim.api.nvim_get_current_win()
     local buf = vim.api.nvim_get_current_buf()
     vim.b[buf].term_no_auto_name = true
-    local job = vim.fn.jobstart({ "pi-bolt" }, { term = true })
+    local job = vim.fn.jobstart({ "pi-bolt", "--name", "editor-based" }, { term = true })
     if job <= 0 then
         vim.notify("Failed to start pi agent", vim.log.levels.ERROR)
         pcall(vim.api.nvim_win_close, win, true)
