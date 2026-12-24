@@ -3,14 +3,18 @@ local utils = require("utils")
 local NAME_PREFIX = "Term: "
 -- terminal winbar: 4-cell gutter padding (3 number digits + 1 gap), then the
 -- terminal name chip, then the Normal mode label at the right edge. The picker
--- preview keeps it empty.
+-- preview keeps it empty. Normal mode uses the orange variants: the name chip
+-- gets an orange background and the line numbers turn orange (the mode label
+-- itself is orange in both strings, but empty outside Normal mode).
 local TERMINAL_WINBAR = "%#TermWinBar#    %#TermWinBarName#  %{v:lua.TerminalDisplayName()}  %#TermWinBar#%=%#TermModeLabel#%{v:lua.TerminalModeLabel()}  "
+local TERMINAL_WINBAR_NORMAL = "%#TermWinBar#    %#TermWinBarNameNormal#  %{v:lua.TerminalDisplayName()}  %#TermWinBar#%=%#TermModeLabel#%{v:lua.TerminalModeLabel()}  "
 local TERM_WINHIGHLIGHT = "Normal:TerminalNormal,NormalNC:TerminalNormal,NormalFloat:TerminalNormal,FoldColumn:TerminalSignColumn,SignColumn:TerminalSignColumn,EndOfBuffer:TerminalEOB,LineNr:TerminalLineNr,CursorLineNr:TerminalLineNr,FloatBorder:TerminalFloatBorder"
 local TERM_SIGNCOLUMN = "no"
 local TERM_NUMBER = true
 local TERM_RELATIVENUMBER = false
 local TERM_NUMBERWIDTH = 4
 local TERM_STATUSCOLUMN = "%#TerminalLineNr#%{v:lua.TerminalLineNumber()}"
+local TERM_STATUSCOLUMN_NORMAL = "%#TerminalLineNrNormal#%{v:lua.TerminalLineNumber()}"
 
 local augroup = vim.api.nvim_create_augroup("BuiltinTerminal", { clear = true })
 
@@ -20,11 +24,30 @@ local function set_local(win, name, value)
     vim.api.nvim_set_option_value(name, value, { win = win, scope = "local" })
 end
 
+-- Normal mode in a terminal window is Terminal-Normal (`nt`/`ntT`); plain `n`
+-- covers winbar evaluation for inactive terminal windows from a normal buffer.
+local function in_normal_mode()
+    local mode = vim.api.nvim_get_mode().mode
+    return mode == "n" or mode:sub(1, 2) == "nt"
+end
+
+local function is_terminal_winbar(value)
+    return value == TERMINAL_WINBAR or value == TERMINAL_WINBAR_NORMAL
+end
+
+local function is_terminal_statuscolumn(value)
+    return value == TERM_STATUSCOLUMN or value == TERM_STATUSCOLUMN_NORMAL
+end
+
+local function terminal_statuscolumn()
+    return in_normal_mode() and TERM_STATUSCOLUMN_NORMAL or TERM_STATUSCOLUMN
+end
+
 local function terminal_winbar(win)
     if vim.w[win].snacks_picker_preview then
         return ""
     end
-    return TERMINAL_WINBAR
+    return in_normal_mode() and TERMINAL_WINBAR_NORMAL or TERMINAL_WINBAR
 end
 
 local function buf_basename(buf)
@@ -212,8 +235,7 @@ end
 -- Right-aligned winbar label, shown only when the terminal window is in Normal
 -- mode (`n` outside a terminal, `nt`/`ntT` in Terminal-Normal mode).
 function TerminalModeLabel()
-    local mode = vim.api.nvim_get_mode().mode
-    if mode == "n" or mode:sub(1, 2) == "nt" then
+    if in_normal_mode() then
         return "- Normal mode -"
     end
     return ""
@@ -246,8 +268,12 @@ local function save_terminal_window_state(win)
         winhighlight = ""
     end
     local winbar = vim.wo[win].winbar
-    if winbar == TERMINAL_WINBAR then
+    if is_terminal_winbar(winbar) then
         winbar = ""
+    end
+    local statuscolumn = vim.wo[win].statuscolumn
+    if is_terminal_statuscolumn(statuscolumn) then
+        statuscolumn = vim.go.statuscolumn
     end
     vim.w[win].builtin_terminal_saved = {
         winhighlight = winhighlight,
@@ -257,7 +283,7 @@ local function save_terminal_window_state(win)
         number = inherited_or(vim.wo[win].number, TERM_NUMBER, vim.go.number),
         relativenumber = inherited_or(vim.wo[win].relativenumber, TERM_RELATIVENUMBER, vim.go.relativenumber),
         numberwidth = inherited_or(vim.wo[win].numberwidth, TERM_NUMBERWIDTH, vim.go.numberwidth),
-        statuscolumn = inherited_or(vim.wo[win].statuscolumn, TERM_STATUSCOLUMN, vim.go.statuscolumn),
+        statuscolumn = statuscolumn,
     }
 end
 
@@ -267,15 +293,15 @@ local function restore_terminal_window(win)
         -- a new window split from a terminal can inherit a subset of its
         -- window-local options; statuscolumn is the reliable signature
         local terminalish = vim.wo[win].winhighlight == TERM_WINHIGHLIGHT
-            or vim.wo[win].winbar == TERMINAL_WINBAR
-            or vim.wo[win].statuscolumn == TERM_STATUSCOLUMN
+            or is_terminal_winbar(vim.wo[win].winbar)
+            or is_terminal_statuscolumn(vim.wo[win].statuscolumn)
         if not terminalish then
             return
         end
         if vim.wo[win].winhighlight == TERM_WINHIGHLIGHT then
             set_local(win, "winhighlight", "")
         end
-        if vim.wo[win].winbar == TERMINAL_WINBAR then
+        if is_terminal_winbar(vim.wo[win].winbar) then
             set_local(win, "winbar", "")
         end
         if vim.wo[win].signcolumn == TERM_SIGNCOLUMN then
@@ -290,7 +316,7 @@ local function restore_terminal_window(win)
         if vim.wo[win].numberwidth == TERM_NUMBERWIDTH then
             set_local(win, "numberwidth", vim.go.numberwidth)
         end
-        if vim.wo[win].statuscolumn == TERM_STATUSCOLUMN then
+        if is_terminal_statuscolumn(vim.wo[win].statuscolumn) then
             set_local(win, "statuscolumn", vim.go.statuscolumn)
         end
         return
@@ -302,7 +328,7 @@ local function restore_terminal_window(win)
     if vim.wo[win].winhighlight == TERM_WINHIGHLIGHT then
         set_local(win, "winhighlight", saved.winhighlight)
     end
-    if vim.wo[win].winbar == saved.applied_winbar then
+    if vim.wo[win].winbar == saved.applied_winbar or is_terminal_winbar(vim.wo[win].winbar) then
         set_local(win, "winbar", saved.winbar)
     end
     if vim.wo[win].signcolumn == TERM_SIGNCOLUMN then
@@ -317,7 +343,7 @@ local function restore_terminal_window(win)
     if vim.wo[win].numberwidth == TERM_NUMBERWIDTH then
         set_local(win, "numberwidth", saved.numberwidth)
     end
-    if vim.wo[win].statuscolumn == TERM_STATUSCOLUMN then
+    if is_terminal_statuscolumn(vim.wo[win].statuscolumn) then
         set_local(win, "statuscolumn", saved.statuscolumn)
     end
 end
@@ -339,7 +365,7 @@ function ApplyTerminalWindow(win)
     set_local(win, "relativenumber", false)
     set_local(win, "numberwidth", TERM_NUMBERWIDTH)
     set_local(win, "signcolumn", TERM_SIGNCOLUMN)
-    set_local(win, "statuscolumn", TERM_STATUSCOLUMN)
+    set_local(win, "statuscolumn", terminal_statuscolumn())
     set_local(win, "winhighlight", TERM_WINHIGHLIGHT)
     set_local(win, "winbar", terminal_winbar(win))
 end
@@ -422,7 +448,8 @@ vim.api.nvim_create_autocmd("ModeChanged", {
     group = augroup,
     callback = function()
         if vim.bo.buftype == "terminal" then
-            vim.cmd("redrawstatus")
+            -- re-apply so winbar/statuscolumn pick the new mode's variant
+            ApplyTerminalWindow(0)
         end
     end,
 })
@@ -702,6 +729,29 @@ function ToggleFloatTerm()
             float_last_buf = buf
             float_win = win
         end
+    end
+end
+
+-- Terminal-mode handler for a lone `<C-\>`. 'timeoutlen' is 70ms in Terminal
+-- mode (TermEnter, for `jk`/`kj`), so a `<C-\><C-\>` chord mapping times out
+-- between human key presses and the keys leak to the job. Read the second
+-- key directly instead, mirroring the built-in `<C-\><C-n>` chord: `<C-n>`
+-- leaves Terminal mode, `<C-\>` toggles the float (closing it when pressed
+-- inside the float, without killing the terminal buffer), and anything
+-- else is sent to the job together with the first `<C-\>`.
+function TermCtrlBackslash()
+    local key = vim.fn.getchar()
+    -- in Terminal mode getchar() returns internal keycodes (e.g. "\128\4\\"
+    -- for <C-\>), so compare the readable notation instead of byte values
+    local keys = type(key) == "number" and vim.fn.nr2char(key) or key
+    local notation = vim.fn.keytrans(keys)
+    if notation == "<C-N>" then
+        vim.cmd.stopinsert()
+    elseif notation == "<C-Bslash>" then
+        ToggleFloatTerm()
+    else
+        local literal = vim.api.nvim_replace_termcodes("<C-\\>", true, false, true) .. keys
+        vim.api.nvim_feedkeys(literal, "nt", false)
     end
 end
 
