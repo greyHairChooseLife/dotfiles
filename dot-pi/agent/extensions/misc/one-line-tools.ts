@@ -180,6 +180,40 @@ function renderExpandedResult(result: unknown, theme: Theme): Text {
 }
 
 export default function (pi: ExtensionAPI) {
+	const callIndex = new Map<string, number>();
+	let nextIndex = 1;
+
+	const rebuildIndex = (ctx: any) => {
+		callIndex.clear();
+		let count = 0;
+		const branch = ctx?.sessionManager?.getBranch?.() ?? [];
+		for (const entry of branch) {
+			if (entry?.type !== "message") continue;
+			const message = entry.message;
+			if (message?.role !== "assistant" || !Array.isArray(message.content)) continue;
+			for (const block of message.content) {
+				if (block?.type === "toolCall" && typeof block.id === "string" && !callIndex.has(block.id)) {
+					callIndex.set(block.id, ++count);
+				}
+			}
+		}
+		nextIndex = count + 1;
+	};
+
+	pi.on("session_start", (_event, ctx) => rebuildIndex(ctx));
+	pi.on("session_tree", (_event, ctx) => rebuildIndex(ctx));
+
+	const indexFor = (toolCallId: string | undefined): number => {
+		if (toolCallId) {
+			const known = callIndex.get(toolCallId);
+			if (known !== undefined) return known;
+			const index = nextIndex++;
+			callIndex.set(toolCallId, index);
+			return index;
+		}
+		return nextIndex++;
+	};
+
 	pi.registerToolRenderer((toolName, next) => {
 		const base = next() as any;
 		const baseCall = base?.renderCall;
@@ -227,7 +261,9 @@ export default function (pi: ExtensionAPI) {
 					stopTimer(state);
 				}
 
+				const index = indexFor(context.toolCallId);
 				const name = theme.fg("toolTitle", theme.bold(toolName));
+				const prefix = theme.fg("muted", `#${index}`);
 				const arg = summarize(toolName, args);
 				const argText = arg ? " " + theme.fg("accent", arg) : "";
 
@@ -249,7 +285,7 @@ export default function (pi: ExtensionAPI) {
 				}
 
 				const size = !context.isPartial && state.size ? " " + theme.fg("muted", state.size) : "";
-				return wrapBox(new OneLine(`${name}${argText} ${status}${size}`), theme, bgColor(context, context.isPartial), pad);
+				return wrapBox(new OneLine(`${prefix} ${name}${argText} ${status}${size}`), theme, bgColor(context, context.isPartial), pad);
 			},
 			renderResult(result: unknown, options: any, theme: Theme, context: any) {
 				const state = (context.state[STATE_KEY] ??= {}) as LineState;
