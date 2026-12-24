@@ -8,12 +8,12 @@ gui:
       - green
       - bold
     inactiveBorderColor:
-      - black
+      - white
     selectedLineBgColor:
       - reverse
     optionsTextColor:
       - blue
-  returnImmediately: false
+  returnImmediately: true
   wrapMainPanel: true
   # Side panel width as a ratio of the screen's width
   sidePanelWidth: 0.333
@@ -52,8 +52,8 @@ commandTemplates:
   checkDockerComposeConfig: '{{ .DockerCompose }} config --quiet'
   serviceTop: '{{ .DockerCompose }} top {{ .Service.Name }}'
 oS:
-  openCommand: open {{filename}}
-  openLinkCommand: open {{link}}
+  openCommand: sh -c "xdg-open {{filename}} >/dev/null"
+  openLinkCommand: sh -c "xdg-open {{link}} >/dev/null"
 stats:
   graphs:
     - caption: CPU (%)
@@ -65,7 +65,58 @@ stats:
 
 customCommands:
   containers:
-    - name: bash
+    - name: info in nvim
       attach: true
-      command: 'docker exec -it {{ .Container.ID }} bash'
-      serviceNames: []
+      shell: true
+      command: >-
+        mkdir -p /tmp/lazydocker; python3 $HOME/.config/lazydocker/summary.py container {{ .Container.ID }} > /tmp/lazydocker/{{ .Container.Name }}.summary 2>&1; docker logs --since=60m --tail=2000 {{ .Container.ID }} > /tmp/lazydocker/{{ .Container.Name }}.log 2>&1; docker stats --no-stream {{ .Container.ID }} > /tmp/lazydocker/{{ .Container.Name }}.stats 2>&1; docker inspect {{ .Container.ID }} | jq -r ".[0].Config.Env[]" > /tmp/lazydocker/{{ .Container.Name }}.env 2>&1; docker inspect {{ .Container.ID }} > /tmp/lazydocker/{{ .Container.Name }}.json 2>&1; docker top {{ .Container.ID }} > /tmp/lazydocker/{{ .Container.Name }}.top 2>&1; exec nvim -p /tmp/lazydocker/{{ .Container.Name }}.summary /tmp/lazydocker/{{ .Container.Name }}.log /tmp/lazydocker/{{ .Container.Name }}.stats /tmp/lazydocker/{{ .Container.Name }}.env /tmp/lazydocker/{{ .Container.Name }}.json /tmp/lazydocker/{{ .Container.Name }}.top '+lua for i, n in ipairs({"Summary", "Logs", "Stats", "Env", "Config", "Top"}) do vim.fn.settabvar(i, "tabname", n) end; vim.cmd("redrawtabline")'
+    - name: source in nvim
+      attach: true
+      shell: true
+      command: 'python3 $HOME/.config/lazydocker/summary.py source container {{ .Container.ID }}'
+    - name: copy container ID
+      attach: false
+      shell: true
+      command: 'printf %s {{ .Container.ID }} | xclip -selection clipboard'
+  images:
+    - name: info in nvim
+      attach: true
+      shell: true
+      command: >-
+        mkdir -p /tmp/lazydocker; python3 $HOME/.config/lazydocker/summary.py image {{ .Image.ID }} > /tmp/lazydocker/image.summary 2>&1; docker image inspect {{ .Image.ID }} > /tmp/lazydocker/image.json 2>&1; exec nvim -p /tmp/lazydocker/image.summary /tmp/lazydocker/image.json '+lua for i, n in ipairs({"Summary", "Config"}) do vim.fn.settabvar(i, "tabname", n) end; vim.cmd("redrawtabline")'
+    - name: source in nvim
+      attach: true
+      shell: true
+      command: 'python3 $HOME/.config/lazydocker/summary.py source image {{ .Image.ID }}'
+    - name: copy image ID
+      attach: false
+      shell: true
+      command: 'printf %s {{ .Image.ID }} | xclip -selection clipboard'
+  volumes:
+    - name: info in nvim
+      attach: true
+      shell: true
+      command: >-
+        mkdir -p /tmp/lazydocker; python3 $HOME/.config/lazydocker/summary.py volume {{ .Volume.Name }} > /tmp/lazydocker/volume-{{ .Volume.Name }}.summary 2>&1; docker volume inspect {{ .Volume.Name }} > /tmp/lazydocker/volume-{{ .Volume.Name }}.json 2>&1; exec nvim -p /tmp/lazydocker/volume-{{ .Volume.Name }}.summary /tmp/lazydocker/volume-{{ .Volume.Name }}.json '+lua for i, n in ipairs({"Summary", "Config"}) do vim.fn.settabvar(i, "tabname", n) end; vim.cmd("redrawtabline")'
+    - name: source in nvim
+      attach: true
+      shell: true
+      command: 'python3 $HOME/.config/lazydocker/summary.py source volume {{ .Volume.Name }}'
+    - name: copy volume name
+      attach: false
+      shell: true
+      command: 'printf %s {{ .Volume.Name }} | xclip -selection clipboard'
+  networks:
+    - name: info in nvim
+      attach: true
+      shell: true
+      command: >-
+        mkdir -p /tmp/lazydocker; python3 $HOME/.config/lazydocker/summary.py network {{ .Network.Name }} > /tmp/lazydocker/network-{{ .Network.Name }}.summary 2>&1; docker network inspect {{ .Network.Name }} > /tmp/lazydocker/network-{{ .Network.Name }}.json 2>&1; exec nvim -p /tmp/lazydocker/network-{{ .Network.Name }}.summary /tmp/lazydocker/network-{{ .Network.Name }}.json '+lua for i, n in ipairs({"Summary", "Config"}) do vim.fn.settabvar(i, "tabname", n) end; vim.cmd("redrawtabline")'
+    - name: source in nvim
+      attach: true
+      shell: true
+      command: 'python3 $HOME/.config/lazydocker/summary.py source network {{ .Network.Name }}'
+    - name: copy network ID
+      attach: false
+      shell: true
+      command: 'printf %s {{ .Network.Network.ID }} | xclip -selection clipboard'
