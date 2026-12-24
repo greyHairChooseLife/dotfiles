@@ -61,6 +61,7 @@ oneline --all  :  git log --pretty=MY     --all
 medium         :  git log --pretty=medium
 medium  --all  :  git log --pretty=medium --all
 medium  --stat :  git log --pretty=medium        --stat
+merges --stat  :  git log --pretty=medium --merges --stat --diff-merges=first-parent
 fetched        :  git log --pretty=medium               HEAD..FETCH_HEAD
 to push        :  git log --pretty=medium               origin/HEAD..
 EOF
