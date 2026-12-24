@@ -132,6 +132,19 @@ aiu() {
     command pi-bolt update --extensions && command pi-bolt compile
 }
 
+# pi-bolt를 running 중인 aven 태스크(timew 추적 중, active 상태 무관) 이름으로 실행
+# twr: running 태그, tw-title: 태그 → aven 제목 (어느 workspace든 DB에서 조회)
+ain() {
+    local tag title
+    tag=$(twr)
+    if [ -z "$tag" ] || [ "$tag" = "no running task" ]; then
+        echo "ain: running 중인 태스크가 없다 (twr)" >&2
+        return 1
+    fi
+    title=$(tw-title "$tag")
+    ai --name "$title" "$@"
+}
+
 # Search
 alias sg='ast-grep'
 alias sgs='sg_fzf_search'
