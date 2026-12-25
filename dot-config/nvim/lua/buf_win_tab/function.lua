@@ -532,12 +532,18 @@ end
 function M.gtQ() vim.notify("Rarely used. Consider removing.", vim.log.levels.WARN) end
 
 function M.focus_floating_window()
-    local wins = vim.api.nvim_list_wins()
+    -- 현재 탭의 floating 창만 대상으로 한다. 다른 탭 창을 고르면 탭이 전환된다.
+    -- snacks picker / notification 창은 제외한다.
+    local wins = vim.api.nvim_tabpage_list_wins(0)
     for _, win in ipairs(wins) do
         local config = vim.api.nvim_win_get_config(win)
         if config.focusable and config.relative ~= "" then
-            vim.api.nvim_set_current_win(win)
-            return
+            local ft = vim.bo[vim.api.nvim_win_get_buf(win)].filetype
+            local is_picker_or_notification = ft:match("^snacks_picker_") or ft:match("^snacks_notif") or ft == "notify"
+            if not is_picker_or_notification then
+                vim.api.nvim_set_current_win(win)
+                return
+            end
         end
     end
 end
