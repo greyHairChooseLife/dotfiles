@@ -115,7 +115,7 @@ map("n", ",.s", function()
     else
         opts._preview_scratch = true
         opts.on_show = on_symbol_picker_show
-        default.lsp_symbols(opts)
+        my_picker_src.lsp_symbols(opts)
     end
 end)
 map("n", ",.S", function() default.lsp_workspace_symbols() end)

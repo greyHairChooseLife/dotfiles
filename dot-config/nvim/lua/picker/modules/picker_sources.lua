@@ -2186,4 +2186,233 @@ M.outgoing_calls = function(opts)
     }, opts or {}))
 end
 
+-- MEMO: LSP SYMBOLS DEPTH (방안 B: 캐시 finder)
+-- lsp_symbols(documentSymbol)의 중첩 깊이를 <A-h>/<A-l>로 조절한다.
+-- 전체 결과는 picker._sym_full에 한 번만 캐시하고 display에서 제한 깊이만
+-- 남긴다. 검색어도 이 표시 목록 안에서만 동작한다 (깊은 항목은 검색 불가).
+-- 기본 깊이는 max(3, 커서가 속한 가장 깊은 심볼 깊이)이고, finder가
+-- 첫 조회 때 picker.opts._sym_max_depth에 확정한다. <A-0> = 전체(nil).
+-- source = "lsp_symbols"로 열어 snacks-picker.lua의 filter/format을 쓴다.
+local function sym_depth_of(item)
+    local d = 1
+    local p = item and item.parent
+    while p and not p.root do
+        d = d + 1
+        p = p.parent
+    end
+    return d
+end
+local function sym_set_title(picker)
+    local possible = picker._sym_max_possible or picker.opts._sym_max_depth or 3
+    local cur = picker.opts._sym_max_depth or possible
+    picker.title = "Symbols · lv." .. math.min(cur, possible)
+    picker:update_titles()
+end
+-- 커서가 속한 가장 깊은 심볼의 깊이 (없으면 nil). 초기 선택 로직과 같은 기준.
+local function sym_cursor_depth(items, buf, win)
+    local fname = vim.api.nvim_buf_get_name(buf)
+    local cursor = vim.api.nvim_win_get_cursor(win)
+    local line, col = cursor[1], cursor[2]
+    local best_d, best_span
+    for _, it in ipairs(items) do
+        local r = it.range or (it.item and it.item.range)
+        if r and r.start and r["end"] and (it.buf == buf or it.file == fname) then
+            local sl, sc = r.start.line + 1, r.start.character
+            local el, ec = r["end"].line + 1, r["end"].character
+            if sl <= line and line <= el and not ((line == sl and col < sc) or (line == el and col > ec)) then
+                local span = (el - sl) * 100000 + (ec - sc)
+                if not best_span or span < best_span then
+                    best_span, best_d = span, it._sym_depth
+                end
+            end
+        end
+    end
+    return best_d
+end
+local symbols_format = function(item, picker)
+    local ret = require("snacks.picker.format").lsp_symbol(item, picker)
+    if item._collapsed then
+        ret[#ret + 1] = { " …+" .. item._collapsed, "SnacksPickerDimmed" }
+    end
+    return ret
+end
+local symbols_finder = function(finder_opts, ctx)
+    local picker = ctx and ctx.picker
+    local function display(full)
+        local maxd = picker and picker.opts._sym_max_depth or nil
+        local out = {}
+        for _, it in ipairs(full) do
+            it._collapsed = nil
+            local d = it._sym_depth or 1
+            if (not maxd) or d <= maxd then
+                if maxd and d == maxd and (it._desc or 0) > 0 then it._collapsed = it._desc end
+                table.insert(out, it)
+            end
+        end
+        reset_match_state(out)
+        return out
+    end
+    if picker and picker._sym_full then
+        return display(picker._sym_full)
+    end
+    local buf = ctx.filter.current_buf
+    local win = ctx.filter.current_win
+    if not vim.api.nvim_buf_is_loaded(buf) then pcall(vim.fn.bufload, buf) end
+    local clients = vim.tbl_filter(function(c)
+        return c:supports_method("textDocument/documentSymbol", buf)
+    end, vim.lsp.get_clients({ bufnr = buf }))
+    if #clients == 0 then
+        vim.notify("lsp symbols: 지원하는 LSP 없음", vim.log.levels.WARN)
+        return {}
+    end
+    local lsp_source = require("snacks.picker.source.lsp")
+    local filter = finder_opts.filter and finder_opts.filter[vim.bo[buf].filetype]
+    if filter == nil then filter = finder_opts.filter and finder_opts.filter.default end
+    local function want(kind)
+        kind = kind or "Unknown"
+        return filter == nil or type(filter) == "boolean" or vim.tbl_contains(filter, kind)
+    end
+    local params = { textDocument = vim.lsp.util.make_text_document_params(buf) }
+    local items = {}
+    for _, client in ipairs(clients) do
+        local res = client:request_sync("textDocument/documentSymbol", params, 5000, buf)
+        local result = res and res.result or {}
+        if type(result) == "table" and not vim.tbl_isempty(result) then
+            vim.list_extend(items, lsp_source.results_to_items(client, result, {
+                default_uri = params.textDocument.uri,
+                filter = function(item)
+                    return want(lsp_source.symbol_kind(item.kind))
+                end,
+            }))
+        end
+    end
+    table.sort(items, function(a, b)
+        if a.pos[1] == b.pos[1] then return a.pos[2] < b.pos[2] end
+        return a.pos[1] < b.pos[1]
+    end)
+    local last = {}
+    for _, item in ipairs(items) do
+        item.last = nil
+        local parent = item.parent
+        if parent then
+            if last[parent] then last[parent].last = nil end
+            last[parent] = item
+            item.last = true
+        end
+    end
+    local bufmap = lsp_source.bufmap()
+    local possible = 0
+    for _, item in ipairs(items) do
+        item.tree = finder_opts.tree
+        item.buf = bufmap[item.file]
+        item._sym_depth = sym_depth_of(item)
+        possible = math.max(possible, item._sym_depth)
+        item._desc = 0
+    end
+    for _, item in ipairs(items) do
+        local p = item.parent
+        while p and not p.root do
+            p._desc = (p._desc or 0) + 1
+            p = p.parent
+        end
+    end
+    if picker then
+        picker._sym_full = items
+        picker._sym_max_possible = possible
+        if picker.opts._sym_max_depth == nil then
+            picker.opts._sym_max_depth = math.max(3, sym_cursor_depth(items, buf, win) or 0)
+            vim.schedule(function()
+                if not picker.closed then sym_set_title(picker) end
+            end)
+        end
+    end
+    return display(items)
+end
+M.lsp_symbols = function(opts)
+    opts = opts or {}
+    local function refind(picker, item)
+        item = item or picker:current()
+        picker:find({
+            on_done = function()
+                vim.schedule(function()
+                    if not item or picker.closed or not picker.list then return end
+                    for i = 1, picker.list:count() do
+                        if picker.list:get(i) == item then
+                            picker.list:view(i)
+                            return
+                        end
+                    end
+                end)
+            end,
+        })
+    end
+    local function depth_cap(picker)
+        return picker._sym_max_possible or picker.opts._sym_max_depth or 3
+    end
+    local actions = {
+        sym_depth_reset = function(picker)
+            picker.opts._sym_max_depth = nil
+            sym_set_title(picker)
+            refind(picker)
+        end,
+        sym_depth_less = function(picker)
+            local cap = depth_cap(picker)
+            local cur = picker.opts._sym_max_depth or cap
+            local nxt = math.max(1, cur - 1)
+            picker.opts._sym_max_depth = nxt < cap and nxt or nil
+            sym_set_title(picker)
+            refind(picker)
+        end,
+        sym_depth_more = function(picker)
+            local cap = depth_cap(picker)
+            local cur = picker.opts._sym_max_depth or cap
+            local nxt = math.min(cap, cur + 1)
+            picker.opts._sym_max_depth = nxt >= cap and nil or nxt
+            sym_set_title(picker)
+            refind(picker)
+        end,
+    }
+    local keys = {
+        ["<A-0>"] = { "sym_depth_reset", desc = "깊이 전체 표시" },
+        ["<A-h>"] = { "sym_depth_less", desc = "깊이 한 단계 줄이기" },
+        ["<A-l>"] = { "sym_depth_more", desc = "깊이 한 단계 늘리기" },
+    }
+    local input_keys = {
+        ["<A-0>"] = { "sym_depth_reset", mode = { "i", "n" }, desc = "깊이 전체 표시" },
+        ["<A-h>"] = { "sym_depth_less", mode = { "i", "n" }, desc = "깊이 한 단계 줄이기" },
+        ["<A-l>"] = { "sym_depth_more", mode = { "i", "n" }, desc = "깊이 한 단계 늘리기" },
+    }
+    local preview_keys = {
+        ["<A-0>"] = { "sym_depth_reset", desc = "깊이 전체" },
+        ["<A-h>"] = { "sym_depth_less", desc = "깊이-" },
+        ["<A-l>"] = { "sym_depth_more", desc = "깊이+" },
+    }
+    for n = 1, 9 do
+        local name = "sym_depth_" .. n
+        actions[name] = function(picker)
+            picker.opts._sym_max_depth = n
+            sym_set_title(picker)
+            refind(picker)
+        end
+        keys["<A-" .. n .. ">"] = { name, desc = n .. "단계까지만" }
+        input_keys["<A-" .. n .. ">"] = { name, mode = { "i", "n" }, desc = n .. "단계까지만" }
+    end
+    snp.pick(vim.tbl_extend("force", {
+        source = "lsp_symbols",
+        finder = symbols_finder,
+        format = symbols_format,
+        title = "Symbols · lv." .. (opts.max_depth or 3),
+        _sym_max_depth = opts.max_depth,
+        actions = actions,
+        win = {
+            input = { keys = input_keys },
+            list = { keys = keys },
+            preview = {
+                keys = preview_keys,
+                footer_keys = { "<A-h>", "<A-l>", "<A-0>" },
+            },
+        },
+    }, opts))
+end
+
 return M
