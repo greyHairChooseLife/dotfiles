@@ -509,7 +509,7 @@ local function normalize_tabname(name) return (name:gsub("^[%s\238\153\157]+", "
 function M.gtq()
     if require("nvim-tree.api").tree.is_visible() then vim.cmd("NvimTreeClose") end
 
-    local special_tabs = { "History", "Working-Tree", "Diff", "tmp_diff" }
+    local special_tabs = { "History", "Working-Tree", "Diff" }
     local tabname = normalize_tabname(utils.get_current_tabname())
     if vim.tbl_contains(special_tabs, tabname) then
         -- 마지막 탭이면 tabclose!가 E784를 낸다. 빈 탭으로 교체하고 닫아 에디터를 유지한다.

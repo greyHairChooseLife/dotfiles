@@ -40,14 +40,6 @@ local M = {}
 -- end
 
 -- MEMO: GIT
-local EMPTY_TREE_SHA = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
-
-local function git_first_parent(cwd, ref)
-    local r = vim.system({ "git", "-C", cwd, "rev-parse", "--verify", "--quiet", ref .. "^1" }, { text = true }):wait()
-    local sha = r.code == 0 and vim.trim(r.stdout or "") or ""
-    return sha ~= "" and sha or EMPTY_TREE_SHA
-end
-
 -- ref의 파일 프리뷰. merge 커밋은 기본 combined diff라 clean merge면 비어 보인다.
 -- 첫 부모 대비 diff로 통일한다 (merge, root, stash 모두 같은 규칙).
 local function git_ref_file_preview(ctx)
@@ -74,181 +66,23 @@ local function git_ref_file_preview(ctx)
     return Snacks.picker.preview.cmd(cmd, ctx, { ft = not terminal and "git" or nil })
 end
 
--- git object 1개의 내용 라인. 없으면(추가된 파일의 이전 버전 등) nil, binary면 플레이스홀더.
-local function git_blob_lines(cwd, ref, path)
-    local r = vim.system({ "git", "-C", cwd, "show", ref .. ":" .. path }, { text = true }):wait()
-    if r.code ~= 0 then return nil end
-    local out = r.stdout or ""
-    if out:find("\0", 1, true) then return { "(binary file)" } end
-    if out == "" then return {} end
-    local lines = vim.split(out:gsub("\r\n", "\n"), "\n", { plain = true })
-    if lines[#lines] == "" then table.remove(lines) end
-    return lines
+-- <C-t>: 커밋 전체를 Diffview 탭으로 열고 picker item의 파일을 선택 파일로 포커스한다.
+-- <ref>^! 는 Diffview 내부에서 첫 부모 대비(merge), null tree(root), stash 첫 부모로 축소된다.
+-- --selected-file은 cwd 기준 상대경로를 절대경로화해 toplevel 기준 상대경로와 비교하므로 절대경로를 넘긴다.
+-- picker는 닫지 않는다(auto_close=false). Diffview 탭을 닫으면 원래 탭의 picker로 복귀한다.
+local function open_diffview_tab(cwd, ref, abspath)
+    -- picker input은 insert 모드일 수 있다. 탭 전환 전에 빠져나가야 Diffview의
+    -- nomodifiable 패널에서 키 입력 시 E21이 나지 않는다.
+    vim.cmd.stopinsert()
+    local cmd = ("DiffviewOpen -C%s %s^!"):format(vim.fn.fnameescape(cwd), ref)
+    if abspath then cmd = cmd .. " --selected-file=" .. vim.fn.fnameescape(abspath) end
+    vim.cmd(cmd)
 end
 
-local function git_renamed_from(cwd, parent, ref, path)
-    local r = vim.system({ "git", "-C", cwd, "diff", "--name-status", "-z", "--find-renames", "--diff-filter=R", parent, ref }, { text = true }):wait()
-    if r.code ~= 0 then return nil end
-    local f = vim.split(r.stdout or "", "\0", { plain = true })
-    for i = 1, #f - 2, 3 do
-        if f[i]:match("^R") and f[i + 2] == path then return f[i + 1] end
-    end
-end
-
-local function short_ref(ref)
-    if ref == EMPTY_TREE_SHA then return "empty" end
-    if ref:match("^%x+$") then return ref:sub(1, 7) end
-    return ref
-end
-
--- <C-t>: ref의 첫 부모 버전(왼쪽)과 ref 버전(오른쪽)을 새 탭 tmp_diff에서 비교한다.
--- picker는 닫지 않는다. 탭을 닫으면 원래 탭의 picker로 복귀한다.
-local function open_git_ref_diff_tab(cwd, ref, path)
-    local parent = git_first_parent(cwd, ref)
-    local before_path = git_renamed_from(cwd, parent, ref, path) or path
-    local before = git_blob_lines(cwd, parent, before_path)
-    local after = git_blob_lines(cwd, ref, path)
-    if not before and not after then
-        Snacks.notify.warn("No blob at " .. ref .. ":" .. path, { title = "Snacks Picker" })
-        return
-    end
-    local ft = vim.filetype.match({ filename = path })
-    local function scratch(label, lines)
-        local buf = vim.api.nvim_create_buf(false, true)
-        vim.bo[buf].buftype = "nofile"
-        vim.bo[buf].swapfile = false
-        vim.bo[buf].bufhidden = "wipe"
-        vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
-        vim.bo[buf].modifiable = false
-        if ft then vim.bo[buf].filetype = ft end
-        pcall(vim.api.nvim_buf_set_name, buf, label)
-        return buf
-    end
-    local before_buf = scratch(("tmp_diff:%s:%s"):format(short_ref(parent), before_path), before or {})
-    local after_buf = scratch(("tmp_diff:%s:%s"):format(short_ref(ref), path), after or {})
-
-    -- 전역 gtq(M.gtq)는 탭 이름/탭 수에 따라 창별 gq로 빠져 마지막 창에서 :q로 종료될 수 있다.
-    -- tmp_diff에서는 이름과 무관하게 이 탭의 창만 닫는다. tabclose!와 왼쪽 창부터 닫는 순서는
-    -- markdown 버퍼에서 SIGSEGV(139)를 일으켰으므로, 안전한 qq 경로(오른쪽 창부터, 마지막은 :q)를 그대로 탄다.
-    -- 마지막 탭이면 빈 탭을 먼저 만들어 에디터가 종료되지 않게 한다.
-    local function close_tmp_diff_tab()
-        local tab = vim.api.nvim_get_current_tabpage()
-        local wins = {}
-        for _, w in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
-            if vim.api.nvim_win_get_config(w).relative == "" then wins[#wins + 1] = w end
-        end
-        if #vim.api.nvim_list_tabpages() == 1 then vim.cmd("tabnew") end
-        for i = #wins, 1, -1 do
-            local w = wins[i]
-            if vim.api.nvim_win_is_valid(w) then
-                vim.api.nvim_set_current_win(w)
-                if i == 1 then
-                    vim.cmd("q")
-                else
-                    pcall(vim.api.nvim_win_close, w, false)
-                end
-            end
-        end
-    end
-    -- cn/cp: 다음/이전 diff 변경 구간으로 이동하고 양쪽 창 모두 접기를 연다.
-    local function jump_diff_hunk(key)
-        return function()
-            vim.cmd.normal({ bang = true, args = { key } })
-            local tab = vim.api.nvim_get_current_tabpage()
-            for _, w in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
-                if vim.api.nvim_win_is_valid(w) and vim.api.nvim_win_get_config(w).relative == "" then
-                    vim.api.nvim_win_call(w, function() vim.cmd("normal! zv") end)
-                end
-            end
-            vim.cmd.normal({ bang = true, args = { "zz" } })
-        end
-    end
-    -- ,s{v,x,t,T}: Diffview goto_file_*와 같은 의미. 디스크의 실제 파일을 연다.
-    -- (전역 ,s* 기능을 버퍼 로컬로 덮어쓴다. Diffview의 open_cur_file_in_split 패턴과 동일.)
-    local real_path = cwd .. "/" .. path
-    local function real_file_readable()
-        if vim.fn.filereadable(real_path) == 0 then
-            vim.notify("File does not exist on disk: " .. real_path, vim.log.levels.WARN)
-            return false
-        end
-        return true
-    end
-    -- split으로 열린 실제 파일 창이 tmp_diff의 diff fold 설정을 상속받지 않게 전역값으로 되돌린다.
-    local function reset_file_win_fold()
-        for _, name in ipairs({ "foldmethod", "foldlevel" }) do
-            vim.api.nvim_set_option_value(name, vim.api.nvim_get_option_value(name, { scope = "global" }), { win = 0 })
-        end
-    end
-    local function clamp_cursor(cursor)
-        local line_no = math.min(cursor[1], vim.api.nvim_buf_line_count(0))
-        local line = vim.api.nvim_buf_get_lines(0, line_no - 1, line_no, false)[1] or ""
-        vim.api.nvim_win_set_cursor(0, { line_no, math.min(cursor[2], #line) })
-    end
-    local function open_real_file(cmd)
-        return function()
-            if not real_file_readable() then return end
-            local cursor = vim.api.nvim_win_get_cursor(0)
-            vim.cmd(cmd)
-            local temp_bufnr = vim.api.nvim_get_current_buf()
-            vim.cmd("keepalt edit " .. vim.fn.fnameescape(real_path))
-            if temp_bufnr ~= vim.api.nvim_get_current_buf() then
-                vim.api.nvim_buf_delete(temp_bufnr, { force = true })
-            end
-            reset_file_win_fold()
-            clamp_cursor(cursor)
-        end
-    end
-    local function open_real_file_selected_tab()
-        if not real_file_readable() then return end
-        local cursor = vim.api.nvim_win_get_cursor(0)
-        require("buf_win_tab.modules.select_tab").selectTab(function(tab_id)
-            if not tab_id then return end
-            vim.cmd(tab_id .. "tabnext")
-            vim.cmd("vsplit " .. vim.fn.fnameescape(real_path))
-            reset_file_win_fold()
-            clamp_cursor(cursor)
-        end)
-    end
-    local goto_real_vsplit = open_real_file("vnew")
-    local goto_real_hsplit = open_real_file("new")
-    local goto_real_new_tab = open_real_file("tabnew")
-    for _, buf in ipairs({ before_buf, after_buf }) do
-        vim.keymap.set("n", "gtq", close_tmp_diff_tab, { buffer = buf, silent = true, desc = "tmp_diff 탭 닫기" })
-        vim.keymap.set("n", "cn", jump_diff_hunk("]c"), { buffer = buf, silent = true, desc = "다음 diff" })
-        vim.keymap.set("n", "cp", jump_diff_hunk("[c"), { buffer = buf, silent = true, desc = "이전 diff" })
-        vim.keymap.set("n", ",sv", goto_real_vsplit, { buffer = buf, silent = true, desc = "실제 파일 vsplit" })
-        vim.keymap.set("n", ",sx", goto_real_hsplit, { buffer = buf, silent = true, desc = "실제 파일 hsplit" })
-        vim.keymap.set("n", ",st", goto_real_new_tab, { buffer = buf, silent = true, desc = "실제 파일 새 탭" })
-        vim.keymap.set("n", ",sT", open_real_file_selected_tab, { buffer = buf, silent = true, desc = "실제 파일 선택 탭 vsplit" })
-    end
-
-    vim.cmd("tabnew")
-    local empty_buf = vim.api.nvim_get_current_buf()
-    vim.api.nvim_win_set_buf(0, before_buf)
-    if empty_buf ~= before_buf and empty_buf ~= after_buf and vim.api.nvim_buf_is_valid(empty_buf) then
-        vim.api.nvim_buf_delete(empty_buf, { force = true })
-    end
-    vim.cmd("diffthis")
-    vim.cmd("rightbelow vsplit")
-    vim.api.nvim_win_set_buf(0, after_buf)
-    vim.cmd("diffthis")
-    vim.fn.settabvar(vim.fn.tabpagenr(), "tabname", "tmp_diff")
-    -- 전역 foldmethod=expr(마크다운 ftplugin 포함)을 diff fold로 교체한다. foldlevel=99로 전부 열어 둔다.
-    -- 이 Neovim에서는 window-local foldmethod 설정이 전역 템플릿도 바꾸므로, 저장해 뒀다가 복원한다.
-    local saved_foldmethod = vim.api.nvim_get_option_value("foldmethod", { scope = "global" })
-    for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
-        if vim.api.nvim_win_get_config(w).relative == "" then
-            vim.wo[w].foldmethod = "diff"
-            vim.wo[w].foldenable = true
-            vim.wo[w].foldlevel = 99
-        end
-    end
-    vim.api.nvim_set_option_value("foldmethod", saved_foldmethod, { scope = "global" })
-end
-
--- picker item(commit + file) 기준으로 tmp_diff를 연다. 커밋 파일 목록(`<C-o>`)과
--- git_log_line/git_log_file이 공유한다. 후자는 item.file이 절대경로라 git object 경로로 바꾼다.
-local function open_tmp_diff_from_item(picker)
+-- picker item(commit + file) 기준으로 Diffview를 연다. 커밋 파일 목록(`<C-o>`)과
+-- git_log_line/git_log_file이 공유한다. 후자는 item.file이 절대경로라 그대로 쓰고,
+-- 전자는 repo 루트 기준 상대경로라 cwd를 붙여 절대경로로 만든다.
+local function open_diffview_from_item(picker)
     local item = picker:current()
     local ref = item and item.commit
     local path = item and item.file
@@ -257,10 +91,8 @@ local function open_tmp_diff_from_item(picker)
         return
     end
     local cwd = item.cwd or picker:cwd()
-    if path:sub(1, #cwd + 1) == cwd .. "/" then path = path:sub(#cwd + 2) end
-    -- picker input은 insert 모드일 수 있다. 탭 전환 전에 빠져나간다 (<C-t> 계열 공통).
-    vim.cmd.stopinsert()
-    open_git_ref_diff_tab(cwd, ref, path)
+    local abspath = path:sub(1, 1) == "/" and path or cwd .. "/" .. path
+    open_diffview_tab(cwd, ref, abspath)
 end
 
 -- ref(커밋 해시 또는 stash@{n})에 포함된 파일 목록 picker.
@@ -298,7 +130,7 @@ local files_from_ref = function(ref, parent_picker, opts)
     snp.pick({
         source = opts.source or "git_ref_files",
         finder = finder,
-        -- <C-t> tmp_diff 탭으로 포커스를 옮길 때 Snacks가 자식 picker를 닫지 않게 한다.
+        -- <C-t> Diffview 탭으로 포커스를 옮길 때 Snacks가 자식 picker를 닫지 않게 한다.
         -- (부모 git log/stash picker와 동일. 탭을 닫으면 이 picker가 그대로 복귀한다.)
         auto_close = false,
         preview = git_ref_file_preview,
@@ -314,21 +146,21 @@ local files_from_ref = function(ref, parent_picker, opts)
                     end)
                 end
             end,
-            open_diff_tab = function(picker) open_tmp_diff_from_item(picker) end,
+            open_diffview = function(picker) open_diffview_from_item(picker) end,
         },
         win = {
             input = {
                 keys = {
                     ["gq"] = { "quit_and_resume_parent", mode = { "n", "i" }, desc = resume_desc },
                     ["<Esc>"] = { "quit_and_resume_parent", mode = { "n", "i" }, desc = resume_desc },
-                    ["<C-t>"] = { "open_diff_tab", mode = { "n", "i" }, desc = "tmp_diff 탭 (전/후 비교)" },
+                    ["<C-t>"] = { "open_diffview", mode = { "n", "i" }, desc = "Diffview 탭 (선택 파일)" },
                 },
             },
             list = {
                 keys = {
                     ["gq"] = { "quit_and_resume_parent", desc = resume_desc },
                     ["<Esc>"] = { "quit_and_resume_parent", desc = resume_desc },
-                    ["<C-t>"] = { "open_diff_tab", desc = "tmp_diff 탭 (전/후 비교)" },
+                    ["<C-t>"] = { "open_diffview", desc = "Diffview 탭 (선택 파일)" },
                 },
             },
             preview = {
@@ -336,7 +168,7 @@ local files_from_ref = function(ref, parent_picker, opts)
                 keys = {
                     ["gq"] = { "quit_and_resume_parent", desc = resume_desc },
                     ["<Esc>"] = { "quit_and_resume_parent", desc = resume_desc },
-                    ["<C-t>"] = { "open_diff_tab", desc = "tmp_diff 탭 (전/후 비교)" },
+                    ["<C-t>"] = { "open_diffview", desc = "Diffview 탭 (선택 파일)" },
                 },
             },
         },
@@ -427,10 +259,7 @@ local log_actions = {
             Snacks.notify.warn("No commit under cursor", { title = "Snacks Picker" })
             return
         end
-        -- the picker input runs in insert mode; leave it before Diffview
-        -- takes focus so its nomodifiable panels do not raise E21 on keys
-        vim.cmd.stopinsert()
-        vim.cmd("DiffviewOpen " .. select .. "^!")
+        open_diffview_tab(item.cwd or picker:cwd(), select, nil)
     end,
     rebase_interactively = function(picker)
         local item = picker:current()
@@ -719,7 +548,7 @@ local log_config = {
 }
 M.git_log = function(opts) snp.git_log(vim.tbl_deep_extend("force", log_config, opts or {})) end
 -- git_log_line/git_log_file: 커밋 전체가 아니라 해당 파일/라인의 변경만 본다.
--- 프리뷰는 파일 diff이고 <C-t>는 그 파일의 tmp_diff다.
+-- 프리뷰는 파일 diff이고 <C-t>는 커밋 Diffview에서 그 파일을 포커스한다.
 -- 렌더링은 Snacks 기본 fancy diff를 쓰고, 명령만 first-parent로 바꿔 merge에서도 patch가 보이게 한다.
 -- (log_config의 syntax 스타일은 전체 커밋 git show 성능 회피용이라, 단일 파일 patch에는 fancy로 되돌린다.)
 -- <C-o>(커밋 전체 파일 목록)와 <C-r>* 커밋 조작은 명시적 확장 수단으로 그대로 둔다.
@@ -731,17 +560,17 @@ local file_log_config = vim.tbl_deep_extend("force", {}, log_config, {
         },
     },
     actions = {
-        open_tmp_diff = function(picker) open_tmp_diff_from_item(picker) end,
+        open_diffview = function(picker) open_diffview_from_item(picker) end,
     },
     win = {
         input = {
             keys = {
-                ["<c-t>"] = { "open_tmp_diff", mode = { "n", "i" }, desc = "tmp_diff 탭 (전/후 비교)" },
+                ["<c-t>"] = { "open_diffview", mode = { "n", "i" }, desc = "Diffview 탭 (선택 파일)" },
             },
         },
         preview = {
             keys = {
-                ["<c-t>"] = { "open_tmp_diff", desc = "tmp_diff 탭 (전/후 비교)" },
+                ["<c-t>"] = { "open_diffview", desc = "Diffview 탭 (선택 파일)" },
             },
         },
     },
