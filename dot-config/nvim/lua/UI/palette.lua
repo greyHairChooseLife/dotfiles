@@ -42,13 +42,16 @@ local dark = {
     -- contrast on top of them (DiffText used to be #605d08: 1.1:1 for a comment).
     -- The inline_* tints mark changed characters inside gitsigns previews, so
     -- they sit one step brighter than the line tints without drowning the code.
-    diff_add = "#1c2b20",
-    diff_change = "#26261a",
-    diff_text = "#454109",
-    diff_delete = "#2a1c22",
-    inline_add = "#3a4a0c",
-    inline_change = "#4a4708",
-    inline_delete = "#5c2020",
+    diff_add = "#21402c",
+    diff_change = "#37331d",
+    diff_text = "#4d4a1a",
+    diff_delete = "#3f2430",
+    inline_add = "#2e5638",
+    inline_change = "#5c561f",
+    inline_delete = "#6d2c38",
+    -- Snacks fancy preview only: unchanged lines inside a hunk. Kept neutral
+    -- and near bg so it never reads as a yellow "changed" line.
+    diff_context = "#282c42",
 
     -- text
     fg_body = "#c0caf5",
@@ -164,13 +167,14 @@ local light_overrides = {
     bg_result = "#5b46f5",
 
     -- diffs
-    diff_add = "#e4f3e8",
-    diff_change = "#f6f2d8",
-    diff_text = "#ece4b4",
-    diff_delete = "#fbe6ea",
-    inline_add = "#e8f5e0",
-    inline_change = "#fdf5c0",
-    inline_delete = "#fbe0e0",
+    diff_add = "#d8efe0",
+    diff_change = "#f1eabd",
+    diff_text = "#e8dc96",
+    diff_delete = "#f8d5df",
+    inline_add = "#d2f0da",
+    inline_change = "#f6e69c",
+    inline_delete = "#f7cdd3",
+    diff_context = "#eff1ef",
 
     -- text
     fg_body = "#33383f",

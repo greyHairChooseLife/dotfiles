@@ -389,6 +389,14 @@ local template = [[
   highlight SnacksPickerMatch guifg=$match
   highlight SnacksPickerPreview guibg=$bg guifg=NONE
   highlight SnacksPickerDropdownPreview guibg=$bg_panel guifg=NONE
+  " Fancy diff preview lines. Context (unchanged lines inside a hunk) stays
+  " near the background instead of taking DiffChange's yellow tint.
+  highlight SnacksDiffAdd guibg=$diff_add guifg=NONE
+  highlight SnacksDiffDelete guibg=$diff_delete guifg=NONE
+  highlight SnacksDiffContext guibg=$diff_context guifg=NONE
+  highlight SnacksDiffAddLineNr guibg=$diff_add guifg=$fg_soft2
+  highlight SnacksDiffDeleteLineNr guibg=$diff_delete guifg=$fg_soft2
+  highlight SnacksDiffContextLineNr guibg=$diff_context guifg=$faint
 
   highlight SnacksGhNormal guibg=$bg_panel guifg=NONE
   highlight SnacksGhNormalFloat guibg=$bg_panel guifg=NONE
