@@ -246,6 +246,23 @@ local function open_git_ref_diff_tab(cwd, ref, path)
     vim.api.nvim_set_option_value("foldmethod", saved_foldmethod, { scope = "global" })
 end
 
+-- picker item(commit + file) 기준으로 tmp_diff를 연다. 커밋 파일 목록(`<C-o>`)과
+-- git_log_line/git_log_file이 공유한다. 후자는 item.file이 절대경로라 git object 경로로 바꾼다.
+local function open_tmp_diff_from_item(picker)
+    local item = picker:current()
+    local ref = item and item.commit
+    local path = item and item.file
+    if not ref or ref == "" or not path or path == "" then
+        Snacks.notify.warn("No file under cursor", { title = "Snacks Picker" })
+        return
+    end
+    local cwd = item.cwd or picker:cwd()
+    if path:sub(1, #cwd + 1) == cwd .. "/" then path = path:sub(#cwd + 2) end
+    -- picker input은 insert 모드일 수 있다. 탭 전환 전에 빠져나간다 (<C-t> 계열 공통).
+    vim.cmd.stopinsert()
+    open_git_ref_diff_tab(cwd, ref, path)
+end
+
 -- ref(커밋 해시 또는 stash@{n})에 포함된 파일 목록 picker.
 -- 파일 목록은 호출자 args(--diff-merges=first-parent 등)가 결정하고, 프리뷰는 git_ref_file_preview.
 local files_from_ref = function(ref, parent_picker, opts)
@@ -297,18 +314,7 @@ local files_from_ref = function(ref, parent_picker, opts)
                     end)
                 end
             end,
-            open_diff_tab = function(picker)
-                local item = picker:current()
-                local item_ref = item and item.commit
-                local path = item and item.file
-                if not item_ref or item_ref == "" or not path or path == "" then
-                    Snacks.notify.warn("No file under cursor", { title = "Snacks Picker" })
-                    return
-                end
-                -- 부모 <C-t> view_in_diffview와 같은 이유: picker insert 모드 탈출 후 탭 전환
-                vim.cmd.stopinsert()
-                open_git_ref_diff_tab(item.cwd or picker:cwd(), item_ref, path)
-            end,
+            open_diff_tab = function(picker) open_tmp_diff_from_item(picker) end,
         },
         win = {
             input = {
@@ -712,8 +718,36 @@ local log_config = {
     },
 }
 M.git_log = function(opts) snp.git_log(vim.tbl_deep_extend("force", log_config, opts or {})) end
-M.git_log_line = function() snp.git_log_line(log_config) end
-M.git_log_file = function() snp.git_log_file(log_config) end
+-- git_log_line/git_log_file: 커밋 전체가 아니라 해당 파일/라인의 변경만 본다.
+-- 프리뷰는 파일 diff이고 <C-t>는 그 파일의 tmp_diff다.
+-- 렌더링은 Snacks 기본 fancy diff를 쓰고, 명령만 first-parent로 바꿔 merge에서도 patch가 보이게 한다.
+-- (log_config의 syntax 스타일은 전체 커밋 git show 성능 회피용이라, 단일 파일 patch에는 fancy로 되돌린다.)
+-- <C-o>(커밋 전체 파일 목록)와 <C-r>* 커밋 조작은 명시적 확장 수단으로 그대로 둔다.
+local file_log_config = vim.tbl_deep_extend("force", {}, log_config, {
+    preview = git_ref_file_preview,
+    previewers = {
+        diff = {
+            style = "fancy",
+        },
+    },
+    actions = {
+        open_tmp_diff = function(picker) open_tmp_diff_from_item(picker) end,
+    },
+    win = {
+        input = {
+            keys = {
+                ["<c-t>"] = { "open_tmp_diff", mode = { "n", "i" }, desc = "tmp_diff 탭 (전/후 비교)" },
+            },
+        },
+        preview = {
+            keys = {
+                ["<c-t>"] = { "open_tmp_diff", desc = "tmp_diff 탭 (전/후 비교)" },
+            },
+        },
+    },
+})
+M.git_log_line = function() snp.git_log_line(file_log_config) end
+M.git_log_file = function() snp.git_log_file(file_log_config) end
 M.git_diff = function(opts) snp.git_diff(opts or {}) end
 M.git_stash = function()
     local config = {
