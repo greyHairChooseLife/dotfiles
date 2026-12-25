@@ -229,8 +229,8 @@ export default function (pi: ExtensionAPI) {
     name: "nvim_read_tab",
     label: "Neovim tab",
     description:
-      "Read every file buffer shown in a Neovim tabpage. Use when the user prompt contains a #tab{id} reference. Skips terminal, help, and unnamed buffers.",
-    promptSnippet: "nvim_read_tab: read all file buffers in a Neovim tab by tabpage id",
+      "Read every normal or help buffer shown in a Neovim tabpage, including unnamed buffers. Use when the user prompt contains a #tab{id} reference. Skips terminal and other special buffers; use nvim_read_buffer for a specific special buffer.",
+    promptSnippet: "nvim_read_tab: read all normal/help buffers in a Neovim tab by tabpage id",
     parameters: NvimReadTabParams,
     async execute(_toolCallId, params, signal, _onUpdate, _ctx) {
       const fail = (text: string) => ({
@@ -269,11 +269,8 @@ export default function (pi: ExtensionAPI) {
           const buf = w;
           if (seen.has(buf)) continue;
           seen.add(buf);
-          const [buftype, name] = await Promise.all([
-            remoteExpr(server, `getbufvar(${buf}, '&buftype')`, signal),
-            remoteExpr(server, `bufname(${buf})`, signal),
-          ]);
-          if (buftype !== "" || name === "") continue;
+          const buftype = await remoteExpr(server, `getbufvar(${buf}, '&buftype')`, signal);
+          if (buftype !== "" && buftype !== "help") continue;
           const exists = await remoteExpr(server, `bufexists(${buf})`, signal);
           if (exists.trim() !== "1") continue;
           const section = await fetchBufferSection(server, buf, undefined, undefined, signal);
@@ -281,7 +278,7 @@ export default function (pi: ExtensionAPI) {
           buffers.push(buf);
         }
 
-        if (sections.length === 0) return fail(`Tab ${tab} has no file buffers.`);
+        if (sections.length === 0) return fail(`Tab ${tab} has no normal or help buffers.`);
         return {
           content: [
             { type: "text" as const, text: `#tab${tab} (${buffers.length} buffers):\n\n${sections.join("\n\n")}` },
@@ -349,7 +346,7 @@ export default function (pi: ExtensionAPI) {
       nvim_session: [
         "Running inside the Neovim integrated terminal.",
         `Neovim server: ${server}`,
-        "Buffer references look like #buffer42 (whole buffer), #buffer42:10 (single line), or #buffer42:10-20 (line range, 1-indexed, inclusive). #tab7 means every file buffer shown in tab 7. The agent keys add #buffer or #tab references to the prompt.",
+        "Buffer references look like #buffer42 (whole buffer), #buffer42:10 (single line), or #buffer42:10-20 (line range, 1-indexed, inclusive), and work for any buffer type (file, help, diff, terminal). #tab7 means every normal or help buffer shown in tab 7, including unnamed ones. The agent keys add #buffer or #tab references to the prompt.",
         "When the prompt contains a #buffer reference, call the nvim_read_buffer tool with the parsed buffer number and line range. When it contains a #tab reference, call the nvim_read_tab tool with the tabpage id. Never guess buffer contents.",
         "When the prompt asks about LSP diagnostics, errors, or warnings, also call the nvim_read_diagnostics tool with the same buffer number and line range as the #buffer reference (omit the range when the reference has none) and explain only those diagnostics concisely. If it reports no diagnostics, say so instead of guessing.",
         "Prefer the tool result over the file on disk; the buffer may have unsaved changes. Use the path from the tool result with read/edit only for wider context.",

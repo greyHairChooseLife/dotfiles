@@ -14,23 +14,78 @@ local registered_prompts = {
     "Explain the LSP diagnostics on the selected lines concisely",
 }
 
--- terminal rename은 cwd 기준 절대경로로 저장되므로 basename으로 비교
-local function find_agent_buf()
-    for _, buf in ipairs(vim.api.nvim_list_bufs()) do
-        if
-            vim.api.nvim_buf_is_valid(buf)
-            and vim.fn.fnamemodify(vim.api.nvim_buf_get_name(buf), ":t") == AGENT_NAME
-        then
-            return buf
-        end
-    end
-    return nil
-end
-
 local function agent_alive(buf)
     local job = buf and vim.b[buf].terminal_job_id
     if not job or job <= 0 then return false end
     return vim.fn.jobwait({ job }, 0)[1] == -1
+end
+
+local function read_proc(path)
+    local f = io.open(path, "r")
+    if not f then return nil end
+    local data = f:read("*a")
+    f:close()
+    return data
+end
+
+-- 터미널 잡 본인이나 그 자손 프로세스 중 pi-bolt가 떠 있는지 본다.
+-- 쉘을 거쳐 `pi-bolt`를 켠 일반 터미널 버퍼도 잡아내기 위해서다.
+local function pid_runs_pi_bolt(pid, seen, depth)
+    if not pid or pid <= 0 or seen[pid] or depth > 8 then return false end
+    seen[pid] = true
+    local cmd = read_proc("/proc/" .. pid .. "/cmdline")
+    if cmd and cmd:find("pi-bolt", 1, true) then return true end
+    local children = read_proc("/proc/" .. pid .. "/task/" .. pid .. "/children") or ""
+    for child in children:gmatch("%d+") do
+        if pid_runs_pi_bolt(tonumber(child), seen, depth + 1) then return true end
+    end
+    return false
+end
+
+local function buf_runs_pi_bolt(buf)
+    local job = vim.b[buf].terminal_job_id
+    if not job or job <= 0 then return false end
+    local pid = vim.fn.jobpid(job)
+    if not pid or pid <= 0 then return false end
+    return pid_runs_pi_bolt(pid, {}, 0)
+end
+
+-- 에이전트 버퍼 찾기. 우선순위: 현재 탭의 pi-bolt 터ми널 > 현재 탭의 이름 일치 버퍼
+-- > 마지막으로 쓴 에이전트 > 다른 탭의 pi-bolt 터미널 > 이름 일치 버퍼.
+-- 이름 일치는 spawn 경로의 폴백이다.
+-- terminal rename은 cwd 기준 절대경로로 저장되므로 basename으로 비교한다.
+local last_agent_buf = nil
+local function find_agent_buf()
+    local cur_tab_wins = vim.api.nvim_tabpage_list_wins(0)
+    local function in_current_tab(buf)
+        for _, w in ipairs(cur_tab_wins) do
+            if vim.api.nvim_win_get_buf(w) == buf then return true end
+        end
+        return false
+    end
+    local named_current, pi_anywhere, named_anywhere = nil, nil, nil
+    for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+        if vim.api.nvim_buf_is_valid(buf) and agent_alive(buf) then
+            local named = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(buf), ":t") == AGENT_NAME
+            local pi = buf_runs_pi_bolt(buf)
+            if pi and in_current_tab(buf) then
+                last_agent_buf = buf
+                return buf
+            end
+            if named and not named_current and in_current_tab(buf) then named_current = buf end
+            if pi and not pi_anywhere then pi_anywhere = buf end
+            if named and not named_anywhere then named_anywhere = buf end
+        end
+    end
+    local anywhere = pi_anywhere or named_anywhere
+    if last_agent_buf and vim.api.nvim_buf_is_valid(last_agent_buf) and agent_alive(last_agent_buf) then
+        local last_named =
+            vim.fn.fnamemodify(vim.api.nvim_buf_get_name(last_agent_buf), ":t") == AGENT_NAME
+        if last_named or buf_runs_pi_bolt(last_agent_buf) then anywhere = last_agent_buf end
+    end
+    local result = named_current or anywhere
+    if result then last_agent_buf = result end
+    return result
 end
 
 local function spawn_agent()
@@ -68,9 +123,16 @@ end
 
 local function ensure_agent_buf()
     local buf = find_agent_buf()
-    if buf then
-        if agent_alive(buf) then return buf end
-        pcall(vim.api.nvim_buf_delete, buf, { force = true })
+    if buf then return buf end
+    -- 죽은 이름 일치 버퍼가 남으면 spawn의 rename이 실패하므로 정리한다
+    for _, b in ipairs(vim.api.nvim_list_bufs()) do
+        if
+            vim.api.nvim_buf_is_valid(b)
+            and vim.fn.fnamemodify(vim.api.nvim_buf_get_name(b), ":t") == AGENT_NAME
+            and not agent_alive(b)
+        then
+            pcall(vim.api.nvim_buf_delete, b, { force = true })
+        end
     end
     return spawn_agent()
 end
@@ -96,41 +158,20 @@ local function send_to_agent(text, submit)
     return true
 end
 
-local function agent_win()
-    local buf = find_agent_buf()
-    if not buf then return nil end
-    for _, w in ipairs(vim.api.nvim_list_wins()) do
-        if vim.api.nvim_win_get_buf(w) == buf then return w end
+-- 현재 탭에서 에이전트 버퍼를 보여주는 창들. 다른 탭의 창은 세지 않는다.
+-- 같은 버퍼는 탭마다 동시에 떠 있을 수 있고, 보이기 판정은 현재 탭 기준이다.
+local function agent_wins(buf)
+    local wins = {}
+    for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+        if vim.api.nvim_win_get_buf(w) == buf then wins[#wins + 1] = w end
     end
-    return nil
+    return wins
 end
 
-function AgentToggle()
-    local buf = find_agent_buf()
-    if buf and agent_alive(buf) then
-        local cur = vim.api.nvim_get_current_win()
-        if vim.api.nvim_win_get_buf(cur) == buf then
-            if require("utils").is_last_window() then return end
-            vim.api.nvim_win_close(cur, false)
-            return
-        end
-        if agent_win() then
-            vim.api.nvim_win_close(agent_win(), false)
-            return
-        end
-        reveal_agent()
-        return
-    end
-    -- fresh spawn (or dead replace): spawn leaves its window open
-    if buf then pcall(vim.api.nvim_buf_delete, buf, { force = true }) end
-    spawn_agent()
-end
-
--- show without focusing. no-op when already visible or no live agent.
-local function reveal_agent()
-    local buf = find_agent_buf()
+-- show without focusing. no-op when already visible in current tab or no live agent.
+local function reveal_agent(buf)
     if not buf or not agent_alive(buf) then return false end
-    if agent_win() then return true end
+    if #agent_wins(buf) > 0 then return true end
     local cur = vim.api.nvim_get_current_win()
     vim.cmd("vert belowright sbuffer " .. buf)
     if vim.api.nvim_win_is_valid(cur) then vim.api.nvim_set_current_win(cur) end
@@ -138,10 +179,33 @@ local function reveal_agent()
     return true
 end
 
+function AgentToggle()
+    local buf = find_agent_buf()
+    if not buf then
+        -- fresh spawn (or dead replace): spawn leaves its window open
+        ensure_agent_buf()
+        return
+    end
+    local wins = agent_wins(buf)
+    if #wins == 0 then
+        reveal_agent(buf)
+        return
+    end
+    -- 현재 탭에 보이는 에이전트 창만 닫는다. 다른 탭의 같은 버퍼는 건드리지 않는다.
+    -- 마지막 탭의 마지막 창까지 닫으면 에디터가 종료되므로 막는다.
+    if #wins >= #vim.api.nvim_tabpage_list_wins(0) and #vim.api.nvim_list_tabpages() == 1 then
+        vim.notify("Cannot close the agent: it is the only window", vim.log.levels.WARN)
+        return
+    end
+    for _, w in ipairs(wins) do
+        if vim.api.nvim_win_is_valid(w) then pcall(vim.api.nvim_win_close, w, false) end
+    end
+end
+
 function AgentFocus()
     local buf = ensure_agent_buf()
     if not buf then return end
-    local w = agent_win()
+    local w = agent_wins(buf)[1]
     if w then
         vim.api.nvim_set_current_win(w)
     else
@@ -179,13 +243,17 @@ function AgentAdd(opt)
     if send_to_agent(ref, false) then vim.notify("added '" .. ref .. "' to agent", vim.log.levels.INFO) end
 end
 
-local function tab_file_buffers(tabid)
+-- 탭 레퍼런스 대상: 일반 버퍼와 help 버퍼. 이름 없는 버퍼(diff 중인 무명 버퍼 등)도 포함한다.
+-- 터미널과 NvimTree 같은 UI성 nofile 버퍼는 제외한다. 특수 버퍼 하나를 보내려면
+-- #buffer로 직접 추가하면 된다(AgentAdd에는 buftype 제한이 없다).
+local function tab_buffers(tabid)
     local bufs, seen = {}, {}
     for _, w in ipairs(vim.api.nvim_tabpage_list_wins(tabid)) do
         local b = vim.api.nvim_win_get_buf(w)
         if not seen[b] and vim.api.nvim_buf_is_valid(b) then
             seen[b] = true
-            if vim.bo[b].buftype == "" and vim.api.nvim_buf_get_name(b) ~= "" then bufs[#bufs + 1] = b end
+            local bt = vim.bo[b].buftype
+            if bt == "" or bt == "help" then bufs[#bufs + 1] = b end
         end
     end
     return bufs
@@ -193,9 +261,9 @@ end
 
 function AgentAddTab(tabid)
     tabid = tabid or vim.api.nvim_get_current_tabpage()
-    local bufs = tab_file_buffers(tabid)
+    local bufs = tab_buffers(tabid)
     if #bufs == 0 then
-        vim.notify("No file buffers in tab", vim.log.levels.WARN)
+        vim.notify("No buffers in tab", vim.log.levels.WARN)
         return
     end
     local ref = string.format("#tab%d", tabid)
