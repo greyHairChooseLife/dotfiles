@@ -150,8 +150,76 @@ local function open_git_ref_diff_tab(cwd, ref, path)
             end
         end
     end
+    -- cn/cp: 다음/이전 diff 변경 구간으로 이동하고 양쪽 창 모두 접기를 연다.
+    local function jump_diff_hunk(key)
+        return function()
+            vim.cmd.normal({ bang = true, args = { key } })
+            local tab = vim.api.nvim_get_current_tabpage()
+            for _, w in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
+                if vim.api.nvim_win_is_valid(w) and vim.api.nvim_win_get_config(w).relative == "" then
+                    vim.api.nvim_win_call(w, function() vim.cmd("normal! zv") end)
+                end
+            end
+            vim.cmd.normal({ bang = true, args = { "zz" } })
+        end
+    end
+    -- ,s{v,x,t,T}: Diffview goto_file_*와 같은 의미. 디스크의 실제 파일을 연다.
+    -- (전역 ,s* 기능을 버퍼 로컬로 덮어쓴다. Diffview의 open_cur_file_in_split 패턴과 동일.)
+    local real_path = cwd .. "/" .. path
+    local function real_file_readable()
+        if vim.fn.filereadable(real_path) == 0 then
+            vim.notify("File does not exist on disk: " .. real_path, vim.log.levels.WARN)
+            return false
+        end
+        return true
+    end
+    -- split으로 열린 실제 파일 창이 tmp_diff의 diff fold 설정을 상속받지 않게 전역값으로 되돌린다.
+    local function reset_file_win_fold()
+        for _, name in ipairs({ "foldmethod", "foldlevel" }) do
+            vim.api.nvim_set_option_value(name, vim.api.nvim_get_option_value(name, { scope = "global" }), { win = 0 })
+        end
+    end
+    local function clamp_cursor(cursor)
+        local line_no = math.min(cursor[1], vim.api.nvim_buf_line_count(0))
+        local line = vim.api.nvim_buf_get_lines(0, line_no - 1, line_no, false)[1] or ""
+        vim.api.nvim_win_set_cursor(0, { line_no, math.min(cursor[2], #line) })
+    end
+    local function open_real_file(cmd)
+        return function()
+            if not real_file_readable() then return end
+            local cursor = vim.api.nvim_win_get_cursor(0)
+            vim.cmd(cmd)
+            local temp_bufnr = vim.api.nvim_get_current_buf()
+            vim.cmd("keepalt edit " .. vim.fn.fnameescape(real_path))
+            if temp_bufnr ~= vim.api.nvim_get_current_buf() then
+                vim.api.nvim_buf_delete(temp_bufnr, { force = true })
+            end
+            reset_file_win_fold()
+            clamp_cursor(cursor)
+        end
+    end
+    local function open_real_file_selected_tab()
+        if not real_file_readable() then return end
+        local cursor = vim.api.nvim_win_get_cursor(0)
+        require("buf_win_tab.modules.select_tab").selectTab(function(tab_id)
+            if not tab_id then return end
+            vim.cmd(tab_id .. "tabnext")
+            vim.cmd("vsplit " .. vim.fn.fnameescape(real_path))
+            reset_file_win_fold()
+            clamp_cursor(cursor)
+        end)
+    end
+    local goto_real_vsplit = open_real_file("vnew")
+    local goto_real_hsplit = open_real_file("new")
+    local goto_real_new_tab = open_real_file("tabnew")
     for _, buf in ipairs({ before_buf, after_buf }) do
         vim.keymap.set("n", "gtq", close_tmp_diff_tab, { buffer = buf, silent = true, desc = "tmp_diff 탭 닫기" })
+        vim.keymap.set("n", "cn", jump_diff_hunk("]c"), { buffer = buf, silent = true, desc = "다음 diff" })
+        vim.keymap.set("n", "cp", jump_diff_hunk("[c"), { buffer = buf, silent = true, desc = "이전 diff" })
+        vim.keymap.set("n", ",sv", goto_real_vsplit, { buffer = buf, silent = true, desc = "실제 파일 vsplit" })
+        vim.keymap.set("n", ",sx", goto_real_hsplit, { buffer = buf, silent = true, desc = "실제 파일 hsplit" })
+        vim.keymap.set("n", ",st", goto_real_new_tab, { buffer = buf, silent = true, desc = "실제 파일 새 탭" })
+        vim.keymap.set("n", ",sT", open_real_file_selected_tab, { buffer = buf, silent = true, desc = "실제 파일 선택 탭 vsplit" })
     end
 
     vim.cmd("tabnew")
@@ -165,6 +233,17 @@ local function open_git_ref_diff_tab(cwd, ref, path)
     vim.api.nvim_win_set_buf(0, after_buf)
     vim.cmd("diffthis")
     vim.fn.settabvar(vim.fn.tabpagenr(), "tabname", "tmp_diff")
+    -- 전역 foldmethod=expr(마크다운 ftplugin 포함)을 diff fold로 교체한다. foldlevel=99로 전부 열어 둔다.
+    -- 이 Neovim에서는 window-local foldmethod 설정이 전역 템플릿도 바꾸므로, 저장해 뒀다가 복원한다.
+    local saved_foldmethod = vim.api.nvim_get_option_value("foldmethod", { scope = "global" })
+    for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+        if vim.api.nvim_win_get_config(w).relative == "" then
+            vim.wo[w].foldmethod = "diff"
+            vim.wo[w].foldenable = true
+            vim.wo[w].foldlevel = 99
+        end
+    end
+    vim.api.nvim_set_option_value("foldmethod", saved_foldmethod, { scope = "global" })
 end
 
 -- ref(커밋 해시 또는 stash@{n})에 포함된 파일 목록 picker.
