@@ -6,10 +6,11 @@
 #     "bash $TMUX_CONFIG_DIR/utils/url_fzf.sh #{pane_id}"
 #
 # Modes, cycled with Ctrl-r (the prompt shows the current one):
-#   paths    existing relative files/directories on the visible
-#            screen, previewed with bat; Enter opens nvim in a
-#            new pane, Ctrl-f peeks in nvim (quitting nvim
-#            returns to the picker)
+#   paths    path candidates on the visible screen, each with
+#            an exists or missing status field; exists
+#            entries come first. Previewed with bat; Enter
+#            opens nvim in a new pane, Ctrl-f peeks in nvim
+#            (quitting nvim returns to the picker)
 #   visible  URLs on the visible screen; Enter opens in a new
 #            browser window
 #   all      URLs in the full scrollback
@@ -67,7 +68,12 @@ expand_path() {
 }
 
 strip_line_suffix() {
-    # $1 = token. Sets globals: base_path, line_no (empty if none).
+    # $1 = token, optionally prefixed by an exists/missing status
+    # field plus a tab or space. Sets globals: base_path, line_no
+    # (empty if none).
+    case $1 in
+        'exists '*|'exists'$'\t'*|'missing '*|'missing'$'\t'*) set -- "${1#*[[:space:]]}" ;;
+    esac
     base_path=$1
     line_no=""
     if [[ $1 =~ ^(.*):([0-9]+)(:[0-9]+)?$ ]]; then
@@ -77,16 +83,33 @@ strip_line_suffix() {
 }
 
 list_paths() {
-    # $1 = pane id. Prints existing relative paths on the visible screen,
-    # most recent first. A trailing :line[:col] stays in the output
-    # so the line number can be passed to nvim on open. The awk pass
-    # tokenizes and trims surrounding punctuation; the bash pass
-    # keeps only candidates that exist relative to the pane cwd.
-    local pane=$1 cwd
+    # $1 = pane id. Prints path candidates on the visible screen,
+    # most recent first, each prefixed with a status field:
+    # "exists<TAB>" when the expanded path exists relative to
+    # the pane cwd, "missing<TAB>" when it does not. Existing
+    # entries print first, missing ones after. A trailing
+    # :line[:col] stays in
+    # the token so the line number can be passed to nvim on open.
+    # The awk pass tokenizes and trims surrounding punctuation;
+    # the bash pass dedupes and classifies by existence.
+    local pane=$1 cwd token
     local -A seen=()
+    local -a existing=() missing=()
     cwd=$(tmux display-message -p -t "$pane" '#{pane_current_path}')
 
-    tmux capture-pane -J -p -t "$pane" | tac | awk '
+    while IFS= read -r token; do
+        strip_line_suffix "$token"
+        case $base_path in
+            ''|'/'|'~/'|'$HOME/') continue ;;
+        esac
+        [[ -n ${seen["$token"]+x} ]] && continue
+        seen["$token"]=1
+        if [[ -e $(expand_path "$base_path" "$cwd") ]]; then
+            existing+=("exists"$'\t'"$token")
+        else
+            missing+=("missing"$'\t'"$token")
+        fi
+    done < <(tmux capture-pane -J -p -t "$pane" | tac | awk '
         {
             for (i = 1; i <= NF; i++) {
                 tok = $i
@@ -102,17 +125,10 @@ list_paths() {
                 if (tok ~ /\//) print tok
                 else if (tok ~ /\./ && tok ~ /^[A-Za-z0-9._-]+(:[0-9]+(:[0-9]+)?)?$/) print tok
             }
-        }' | while IFS= read -r token; do
-        strip_line_suffix "$token"
-        [[ -n $base_path ]] || continue
-        case $base_path in
-            /*|'~'/*|'$HOME/'*) continue ;;
-        esac
-        [[ -e $(expand_path "$base_path" "$cwd") ]] || continue
-        [[ -n ${seen["$token"]+x} ]] && continue
-        seen["$token"]=1
-        printf '%s\n' "$token"
-    done
+        }')
+    [[ ${#existing[@]} -gt 0 ]] && printf '%s\n' "${existing[@]}"
+    [[ ${#missing[@]} -gt 0 ]] && printf '%s\n' "${missing[@]}"
+    return 0
 }
 
 list_entries() {
@@ -179,15 +195,21 @@ prompt_for() {
     esac
 }
 
+prompt_action_for() {
+    # $1 = mode. Prints fzf actions setting the prompt and the
+    # preview visibility for it.
+    if [[ $1 == paths ]]; then
+        printf 'change-prompt(%s)+show-preview' "$(prompt_for "$1")"
+    else
+        printf 'change-prompt(%s)+hide-preview' "$(prompt_for "$1")"
+    fi
+}
+
 case ${1:-} in
     --toggle-prompt-action)
         mode=$(next_mode "$(cat "$2" 2>/dev/null)")
         printf '%s' "$mode" > "$2"
-        if [[ $mode == paths ]]; then
-            printf 'change-prompt(%s)+enable-preview' "$(prompt_for "$mode")"
-        else
-            printf 'change-prompt(%s)+disable-preview' "$(prompt_for "$mode")"
-        fi
+        prompt_action_for "$mode"
         exit 0
         ;;
     --list-state)
@@ -199,6 +221,12 @@ case ${1:-} in
         strip_line_suffix "$4"
         cwd=$(tmux display-message -p -t "$2" '#{pane_current_path}')
         abs=$(expand_path "$base_path" "$cwd")
+        if [[ ! -e $abs ]]; then
+            printf 'missing: %s\n' "$abs"
+            parent=$(dirname "$abs")
+            [[ -d $parent ]] && ls -1 --group-directories-first "$parent"
+            exit 0
+        fi
         if [[ -d $abs ]]; then
             ls -1 --group-directories-first "$abs"
             exit 0
@@ -237,7 +265,7 @@ state=$(mktemp "${TMPDIR:-/tmp}/url_fzf.XXXXXX") || exit 1
 trap 'rm -f "$state"' EXIT
 
 # paths first; fall back to visible URLs, then all URLs, when the
-# visible screen has no existing relative paths.
+# visible screen has no path candidates.
 mode=paths
 entries=$(list_entries "$pane" paths)
 if [[ -z $entries ]]; then
@@ -265,12 +293,21 @@ toggle_bind="ctrl-r:transform(bash $self --toggle-prompt-action $state_q)+reload
 # copied, and Esc/Ctrl-c abort with no output. Both end up here as empty.
 preview_window='right:60%'
 [[ $mode == paths ]] || preview_window='right:60%:hidden'
+# The shared FZF_DEFAULT_OPTS copy binds copy the raw line; in
+# paths mode that would include the status field. Override them
+# to cut field 1 (no tab in URL lines, so cut passes them through).
+copy_cmd="$HOME/.local/bin/clipboard-copy"
 selected=$(printf '%s\n' "$entries" | fzf --multi \
-    --prompt="$(prompt_for "$mode")" --header='Enter: open | Ctrl-r: toggle mode' \
+    --delimiter=$'\t' --with-nth=1,2 --tiebreak=index \
+    --prompt="$(prompt_for "$mode")" \
+    --header='exists · missing (paths) | Enter: open | Ctrl-r: toggle mode' \
     --preview "bash $self --preview $pane_q $state_q {}" \
     --preview-window "$preview_window" \
     --bind "$toggle_bind" \
-    --bind "ctrl-f:execute(bash $self --peek $state_q $pane_q {+})")
+    --bind "ctrl-f:execute(bash $self --peek $state_q $pane_q {+})" \
+    --bind "ctrl-e:execute(printf \"%s\\n\" {+} | cut -f2- | tac | $copy_cmd)+abort" \
+    --bind "alt-e:execute(printf \"%s\\n\" {+} | cut -f2- | tac | $copy_cmd)" \
+    --bind "ctrl-alt-w:execute(printf \"%s\\n\" {+} | cut -f2- | tac | $copy_cmd)")
 [[ -n $selected ]] || exit 0
 
 sel_mode=$(cat "$state" 2>/dev/null)
