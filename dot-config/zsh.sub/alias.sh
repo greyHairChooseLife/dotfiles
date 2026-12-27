@@ -25,7 +25,6 @@ alias ..='cd ..'
 alias ...='cd ../..'
 
 # Clipboard
-alias m="pwd | tr -d '\n' | xclip -selection clipboard"
 alias mm='cd "$(xclip -selection clipboard -o)"'
 alias c='xclip -selection clipboard'
 alias v='xclip -selection clipboard -o'
@@ -47,7 +46,6 @@ vi() {
 }
 alias suvi='sudoedit'
 alias x='xdg-open'
-alias ee='nohup pcmanfm $PWD > /dev/null 2>&1 &'
 
 # Package management
 alias pacup='sudo pacman -Syyu'
@@ -74,6 +72,7 @@ alias gdb='gdb --quiet'
 alias mk='make -s'
 alias xx='xargs '       # 이렇게 하면 alias를 뒤따르는 명령으로 사용가능 e.g. `fzf | xx my-alias`
 alias fzf='fzf --ansi'
+alias m="mise "
 
 # Third-party tools
 alias aws-tui='claws'     # github.com/clawscli/claws
