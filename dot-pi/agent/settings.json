@@ -1,8 +1,8 @@
 {
-  "lastChangelogVersion": "1.10.0",
+  "lastChangelogVersion": "1.11.0",
   "theme": "ember-glow",
   "defaultProvider": "opencode-go",
-  "defaultModel": "muse-spark-1.3-contributor",
+  "defaultModel": "muse-ember-1.1",
   "defaultThinkingLevel": "off",
   "enabledModels": [
     "opencode-go/deepseek-v4.1-flash",
@@ -41,7 +41,7 @@
   ],
   "extensionChangelogVersions": {
     "{\"source\":\"npm:pi-web-access\",\"scope\":\"user\"}": "0.49.0",
-    "{\"source\":\"npm:@gotgenes/pi-permission-system\",\"scope\":\"user\"}": "56.0.1",
+    "{\"source\":\"npm:@gotgenes/pi-permission-system\",\"scope\":\"user\"}": "58.1.1",
     "{\"source\":\"npm:pi-chrome\",\"scope\":\"user\"}": "0.15.58",
     "{\"source\":\"npm:@narumitw/pi-btw\",\"scope\":\"user\"}": "0.68.1"
   }
