@@ -210,27 +210,37 @@ step_stow() {
         record "5 stow" fail
         return 1
     fi
-    # stow fails if a regular file or a stale link from the pre-rename layout
-    # already exists there. Back both up instead of deleting them.
+    # stow fails entirely if any target path is already occupied by a regular
+    # file or a wrong/stale link. Back conflicts up instead of deleting them.
     local backup_dir="$HOME/.dotfiles-backup/$(date +%Y%m%d%H%M%S)" entry target repo_rel link_text
+    local rel_path first mapped top_target
     repo_rel=$(realpath -m --relative-to="$HOME" "$PWD")
     for entry in dot-*; do
         target="$HOME/.${entry#dot-}"
         if [ -f "$target" ] && [ ! -L "$target" ]; then
             mkdir -p "$backup_dir"
             mv "$target" "$backup_dir/" && echo "  backup: $target -> $backup_dir/"
-        elif [ -L "$target" ]; then
-            link_text=$(readlink "$target")
-            case "$link_text" in
-                "${repo_rel}/"*)
-                    if [ "$link_text" != "${repo_rel}/${entry}" ]; then
-                        mkdir -p "$backup_dir"
-                        mv "$target" "$backup_dir/" && echo "  backup stale link: $target -> $backup_dir/"
-                    fi
-                    ;;
-            esac
+        elif [ -L "$target" ] && [ "$(readlink "$target")" != "${repo_rel}/${entry}" ]; then
+            mkdir -p "$backup_dir"
+            mv "$target" "$backup_dir/" && echo "  backup stale link: $target -> $backup_dir/"
         fi
     done
+    # Nested targets under a real ~/.config, ~/.local, ... can conflict too.
+    while IFS= read -r -d '' rel_path; do
+        first=${rel_path%%/*}
+        mapped=".${first#dot-}${rel_path#"$first"}"
+        target="$HOME/$mapped"
+        { [ -e "$target" ] || [ -L "$target" ]; } || continue
+        top_target="$HOME/.${first#dot-}"
+        if [ -L "$top_target" ] && [ "$(readlink "$top_target")" = "${repo_rel}/${first}" ]; then
+            continue
+        fi
+        if [ "$(realpath -m "$target")" = "$(realpath -m "$PWD/$rel_path")" ]; then
+            continue
+        fi
+        mkdir -p "$backup_dir/$(dirname "$mapped")"
+        mv "$target" "$backup_dir/$mapped" && echo "  backup: $target -> $backup_dir/$mapped"
+    done < <(find dot-* \( -type f -o -type l \) -print0 2>/dev/null)
     if stow --target "$HOME" --dotfiles -R .; then
         record "5 stow" ok
     else
