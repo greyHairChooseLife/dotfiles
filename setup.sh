@@ -241,6 +241,34 @@ step_stow() {
         mkdir -p "$backup_dir/$(dirname "$mapped")"
         mv "$target" "$backup_dir/$mapped" && echo "  backup: $target -> $backup_dir/$mapped"
     done < <(find dot-* \( -type f -o -type l \) -print0 2>/dev/null)
+    # A folded ~/.config, ~/.local or ~/.pi link makes every program write
+    # machine-local state into this repo. Replace those with real directories
+    # so stow links the contents instead of the whole directory.
+    local pair unfold_dest unfold_src rel bin_link
+    for pair in ".config:dot-config" ".local:dot-local" ".local/bin:dot-local/bin" ".local/share:dot-local/share" ".pi:dot-pi" ".pi/agent:dot-pi/agent"; do
+        rel=${pair%%:*}
+        unfold_src=$(realpath -m "$PWD/${pair#*:}")
+        unfold_dest="$HOME/$rel"
+        [ -d "$unfold_src" ] || continue
+        if [ -L "$unfold_dest" ] && [ "$(realpath -m "$unfold_dest")" = "$unfold_src" ]; then
+            mkdir -p "$backup_dir/$(dirname "$rel")"
+            mv "$unfold_dest" "$backup_dir/$rel" && echo "  unfold: $unfold_dest (moved to $backup_dir/$rel)"
+            mkdir -p "$unfold_dest"
+        elif [ ! -e "$unfold_dest" ] && [ ! -L "$unfold_dest" ]; then
+            mkdir -p "$unfold_dest"
+        fi
+    done
+    # Feature commands are absolute links into the repo at install time.
+    # After moving the repo they dangle; back them up so reinstalling is obvious.
+    for bin_link in "$HOME/.local/bin"/*; do
+        [ -L "$bin_link" ] && [ ! -e "$bin_link" ] || continue
+        case "$(readlink "$bin_link")" in
+            */features/*)
+                mkdir -p "$backup_dir/.local/bin"
+                mv "$bin_link" "$backup_dir/.local/bin/" && echo "  backup dangling feature link: $bin_link"
+                ;;
+        esac
+    done
     if stow --target "$HOME" --dotfiles -R .; then
         record "5 stow" ok
     else
