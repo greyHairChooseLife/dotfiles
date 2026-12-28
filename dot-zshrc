@@ -2,7 +2,7 @@
 fpath+=($HOME/.zsh/pure)
 autoload -Uz promptinit
 promptinit
-prompt pure
+[[ -d $HOME/.zsh/pure ]] && prompt pure
 # Git 업데이트 체크 방지 (속도 향상)
 export PURE_GIT_PULL=1
 # PURE_PROMPT_SYMBOL="★"
@@ -53,8 +53,11 @@ zstyle ':completion:*' list-colors ${(s.:.)LS_COLORS}
 }
 
 # 7. fzf
-if [[ ! -f ~/.fzf.zsh ]] || [[ $(command -v fzf) -nt ~/.fzf.zsh ]]; then
-    fzf --zsh > ~/.fzf.zsh 2>/dev/null
+# fzf가 없으면 리다이렉션만으로 빈 파일이 생기고, 빈 파일이 있으면
+# 재생성 조건에 걸리지 않아 영영 빈 파일이 된다. 있을 때만 임시 파일에 써서 교체하고,
+# 빈 파일은 재생성 대상으로 본다. \fzf는 §6의 fzf alias를 피한다.
+if (( $+commands[fzf] )) && { [[ ! -s ~/.fzf.zsh ]] || [[ ${commands[fzf]} -nt ~/.fzf.zsh ]]; }; then
+    \fzf --zsh > ~/.fzf.zsh.tmp 2>/dev/null && mv -f ~/.fzf.zsh.tmp ~/.fzf.zsh || rm -f ~/.fzf.zsh.tmp
 fi
 [[ -f ~/.fzf.zsh ]] && source ~/.fzf.zsh
 
@@ -72,4 +75,4 @@ setopt hist_ignore_space
 export DISABLE_AUTO_TITLE='true' # tmuxp asks it.
 
 if command -v wt >/dev/null 2>&1; then eval "$(command wt config shell init zsh)"; fi
-eval "$(mise activate zsh)"
+if command -v mise >/dev/null 2>&1; then eval "$(mise activate zsh)"; fi

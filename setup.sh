@@ -1,32 +1,33 @@
 #!/bin/bash
 # dotfiles setup.
 #
-# 인자 없이 실행하면 단계(숫자)와 feature(알파벳) 목록을 보여주고 선택을 받는다.
-# 인자를 주면 그 값을 선택 입력으로 그대로 해석한다.
+# With no arguments, print the step (number) and feature (letter) lists and prompt for a selection.
+# With arguments, interpret them as the selection input as-is.
 #
-#   ./setup.sh                 목록을 보여주고 선택
-#   ./setup.sh 1,3,5           단계 1·3·5만
-#   ./setup.sh a,c-f           feature a, c~f 활성화
-#   ./setup.sh -e,-h           feature e, h 비활성화
-#   ./setup.sh all             단계 1~6 + 미설치 feature 전부
-#   ./setup.sh unstow          $HOME에 만든 심볼릭 링크 제거
+#   ./setup.sh                 print the lists and prompt
+#   ./setup.sh 1,3,5           steps 1, 3, 5 only
+#   ./setup.sh a,c-f           enable features a, c-f
+#   ./setup.sh -e,-h           disable features e, h
+#   ./setup.sh all             steps 1-6 + all uninstalled features
+#   ./setup.sh unstow          remove symlinks created in $HOME
 set -uo pipefail
 cd "$(dirname "$(readlink -f "$0")")" || exit 1
 
 STEPS=(yay mirror packages zsh-plugins stow shell)
 STEP_DESC=(
-    'AUR helper 설치'
-    'pacman mirrorlist 갱신 (reflector)'
-    '기본 패키지 설치'
-    'pure 프롬프트 + fzf-tab 설치'
-    'dotfiles를 $HOME에 심볼릭 링크'
-    '기본 쉘을 zsh로 변경'
+    'install AUR helper'
+    'refresh pacman mirrorlist (reflector)'
+    'install base packages'
+    'install pure prompt + fzf-tab'
+    'link dotfiles into $HOME'
+    'change default shell to zsh'
 )
 
 FEATURE_DIRS=()
 FEATURE_NAMES=()
 FEATURE_DESC=()
-LETTERS=(a b c d e f g h i j k l m n o p q r s t u v w x y z)
+# q is the quit command, so skip it (timew would be unselectable with q)
+LETTERS=(a b c d e f g h i j k l m n o p r s t u v w x y z)
 
 scan_features() {
     local d
@@ -50,14 +51,15 @@ step_state() {
             { [ -d "$HOME/.zsh/pure" ] && [ -d "$HOME/.zsh/fzf-tab" ]; } && echo installed || echo '-'
             ;;
         stow)
-            { [ -L "$HOME/.config/nvim" ] && [ -L "$HOME/.pi" ]; } && echo linked || echo '-'
+            { [ -L "$HOME/.zshrc" ] && [ -L "$HOME/.pi" ]; } && echo linked || echo '-'
             ;;
         shell) basename "${SHELL:-unknown}" ;;
     esac
 }
 
 feature_state() { # $1 = feature index
-    if bash "${FEATURE_DIRS[$1]}install.sh" --status >/dev/null 2>&1; then
+    # bound time and stdin so the menu/`all` scan cannot stall or eat input
+    if timeout 5 bash "${FEATURE_DIRS[$1]}install.sh" --status >/dev/null 2>&1 </dev/null; then
         echo installed
     else
         echo '-'
@@ -99,7 +101,7 @@ letter_index() { # $1 = letter -> feature index, fails when no such feature
     return 1
 }
 
-# ---- 선택 해석 -------------------------------------------------------------
+# ---- selection parsing -------------------------------------------------------------
 
 SEL_ALL=0
 SEL_QUIT=0
@@ -123,6 +125,8 @@ add_feature_range() { # $1 start letter, $2 end letter
     done
 }
 
+# Selection syntax: number = step, lowercase letter = enable feature, -letter = disable feature
+# Ranges (1-3, a-c), comma/space separation, all = everything, q = quit.
 parse_selection() {
     local input="$1" tok
     input="${input//,/ }"
@@ -133,23 +137,23 @@ parse_selection() {
             q | quit | exit) SEL_QUIT=1 ;;
             -[a-z])
                 letter=$(letter_index "${tok#-}") && SEL_DISABLE+=("$letter") ||
-                    echo "  ! feature 없음: ${tok#-}" >&2
+                    echo "  ! no such feature: ${tok#-}" >&2
                 ;;
-            -*) echo "  ! 알 수 없는 입력: $tok" >&2 ;;
+            -*) echo "  ! unknown input: $tok" >&2 ;;
             [0-9]-[0-9]) add_step_range "${tok%-*}" "${tok#*-}" ;;
-            [a-z]-[a-z]) add_feature_range "${tok%-*}" "${tok#*-}" || echo "  ! feature 범위 오류: $tok" >&2 ;;
+            [a-z]-[a-z]) add_feature_range "${tok%-*}" "${tok#*-}" || echo "  ! bad feature range: $tok" >&2 ;;
             [0-9])
                 if [ "$tok" -ge 1 ] && [ "$tok" -le "${#STEPS[@]}" ]; then
                     SEL_STEPS+=("$tok")
                 else
-                    echo "  ! 단계 없음: $tok" >&2
+                    echo "  ! no such step: $tok" >&2
                 fi
                 ;;
             [a-z])
                 letter=$(letter_index "$tok") && SEL_ENABLE+=("$letter") ||
-                    echo "  ! feature 없음: $tok" >&2
+                    echo "  ! no such feature: $tok" >&2
                 ;;
-            *) echo "  ! 알 수 없는 입력: $tok" >&2 ;;
+            *) echo "  ! unknown input: $tok" >&2 ;;
         esac
     done
 }
@@ -158,7 +162,7 @@ dedup() {
     printf '%s\n' "$@" | awk 'NF && !seen[$0]++'
 }
 
-# ---- 단계 실행 -------------------------------------------------------------
+# ---- step execution -------------------------------------------------------------
 
 RESULT_ORDER=()
 RESULT_STATE=()
@@ -188,26 +192,33 @@ step_zsh_plugins() {
     local ok=0
     mkdir -p "$HOME/.zsh"
     if [ -d "$HOME/.zsh/pure" ]; then
-        echo "[skip] $HOME/.zsh/pure 이미 있음"
+        echo "[skip] $HOME/.zsh/pure already exists"
     else
-        git clone https://github.com/sindresorhus/pure.git "$HOME/.zsh/pure" || ok=1
+        GIT_TERMINAL_PROMPT=0 git clone https://github.com/sindresorhus/pure.git "$HOME/.zsh/pure" || ok=1
     fi
     if [ -d "$HOME/.zsh/fzf-tab" ]; then
-        echo "[skip] $HOME/.zsh/fzf-tab 이미 있음"
+        echo "[skip] $HOME/.zsh/fzf-tab already exists"
     else
-        git clone https://github.com/Aloxaf/fzf-tab "$HOME/.zsh/fzf-tab" || ok=1
+        GIT_TERMINAL_PROMPT=0 git clone https://github.com/Aloxaf/fzf-tab "$HOME/.zsh/fzf-tab" || ok=1
     fi
     [ "$ok" -eq 0 ] && record "4 zsh-plugins" ok || record "4 zsh-plugins" fail
 }
 
 step_stow() {
     if ! command -v stow >/dev/null 2>&1; then
-        echo "  ! stow가 없다. 3 packages를 먼저 실행한다." >&2
+        echo "  ! stow is missing. Run step 3 (packages) first." >&2
         record "5 stow" fail
         return 1
     fi
-    # plain text 파일이 있으면 stow가 실패한다
-    [ -f "$HOME/.Xresources" ] && rm -f "$HOME/.Xresources"
+    # stow fails if a regular file already exists. Back it up instead of deleting it.
+    local backup_dir="$HOME/.dotfiles-backup/$(date +%Y%m%d%H%M%S)" entry target
+    for entry in dot-*; do
+        target="$HOME/.${entry#dot-}"
+        if [ -f "$target" ] && [ ! -L "$target" ]; then
+            mkdir -p "$backup_dir"
+            mv "$target" "$backup_dir/" && echo "  backup: $target -> $backup_dir/"
+        fi
+    done
     if stow --target "$HOME" --dotfiles -R .; then
         record "5 stow" ok
     else
@@ -221,13 +232,13 @@ step_shell() {
         return 0
     fi
     if ! command -v zsh >/dev/null 2>&1; then
-        echo "  ! zsh가 없다. 3 packages를 먼저 실행한다." >&2
+        echo "  ! zsh is missing. Run step 3 (packages) first." >&2
         record "6 shell" fail
         return 1
     fi
     if chsh -s "$(command -v zsh)"; then
         record "6 shell" ok
-        echo "  기본 쉘 변경 완료. 재로그인 후 적용된다."
+        echo "  default shell changed. It applies after you log in again."
     else
         record "6 shell" fail
     fi
@@ -264,7 +275,7 @@ disable_feature() { # $1 = feature index
 
 print_summary() {
     local i state
-    printf '\n---- 요약 ----\n'
+    printf '\n---- summary ----\n'
     for i in "${!RESULT_ORDER[@]}"; do
         state="${RESULT_STATE[$i]}"
         case "$state" in
@@ -273,15 +284,15 @@ print_summary() {
             *) printf '  [FAIL] %s\n' "${RESULT_ORDER[$i]}" ;;
         esac
     done
-    printf '\n재로그인하면 쉘/세션 설정이 반영된다.\n'
+    printf '\nShell/session settings apply after you log in again.\n'
 }
 
-# ---- 진입점 ----------------------------------------------------------------
+# ---- entry point ----------------------------------------------------------------
 
 scan_features
 
 if [ "${1:-}" = "unstow" ]; then
-    stow --target "$HOME" --dotfiles -D . && echo "심볼릭 링크를 모두 제거했다."
+    stow --target "$HOME" --dotfiles -D . && echo "removed all symlinks."
     exit 0
 fi
 
@@ -295,47 +306,62 @@ if [ $# -gt 0 ]; then
 else
     print_menu
     cat <<'EOF'
-예)  1,3,5        단계 1·3·5만 실행
-     a,c-f        feature a, c~f 활성화
-     -e,-h        feature e, h 비활성화
-     all          1~6 단계 + 미설치 feature 전부
-     q            종료
+Usage: type the numbers/letters to run below, then press Enter.
+  number        run a step (e.g. 5 = stow only, 1-3 = steps 1 to 3)
+  lowercase     enable a feature (the letter in the list, e.g. a = audio)
+  -letter       disable a feature (e.g. -e = disable file-picker)
+  comma/space   combine several (e.g. 5,a-c)
+  all           recommended on a fresh system: steps 1-6 + all uninstalled features
+  Enter only    run nothing
+  q             quit (feature letters skip q)
+
+If asked for a sudo password while running, type it. Long installs print progress.
 
 EOF
-    read -rp 'Select (예: 2,5,a-c,-e / all / q): ' selection
+    read -rp 'Select (e.g. 2,5,a-c,-e / all / q): ' selection
 fi
 
 parse_selection "$selection"
 
 if [ "$SEL_QUIT" -eq 1 ]; then
-    echo "취소."
+    echo "Cancelled."
     exit 0
 fi
 
 if [ "$SEL_ALL" -eq 1 ]; then
     for ((n = 1; n <= ${#STEPS[@]}; n++)); do SEL_STEPS+=("$n"); done
+    echo "  checking installed features..."
     for i in "${!FEATURE_NAMES[@]}"; do
         [ "$(feature_state "$i")" = installed ] || SEL_ENABLE+=("$i")
     done
 fi
 
-# 의존 단계 자동 포함
+# auto-include dependency steps
 if [ ${#SEL_STEPS[@]} -gt 0 ]; then
     steps_sorted=$(dedup "${SEL_STEPS[@]}" | sort -n)
     SEL_STEPS=($steps_sorted)
 
     needs_yay=0
     needs_stow=0
+    needs_pkgs=0
     for n in "${SEL_STEPS[@]}"; do
         [ "$n" = 3 ] && ! command -v yay >/dev/null 2>&1 && needs_yay=1
+        [ "$n" = 4 ] && ! command -v git >/dev/null 2>&1 && needs_pkgs=1
+        [ "$n" = 5 ] && ! command -v stow >/dev/null 2>&1 && needs_pkgs=1
         [ "$n" = 6 ] && [ "$(step_state stow)" != linked ] && needs_stow=1
+        [ "$n" = 6 ] && ! command -v zsh >/dev/null 2>&1 && needs_pkgs=1
     done
+    [ "$needs_pkgs" -eq 1 ] && ! command -v yay >/dev/null 2>&1 && needs_yay=1
+    if [ "$needs_pkgs" -eq 1 ]; then
+        echo "  + also run 3 packages (steps 4/5/6 need it)"
+        SEL_STEPS=($(printf '%s\n' "${SEL_STEPS[@]}" 3 | sort -nu))
+    fi
     if [ "$needs_yay" -eq 1 ]; then
-        echo "  + 1 yay 를 함께 실행한다 (3 packages가 필요로 한다)"
+        echo "  + also run 1 yay (step 3 packages needs it)"
         SEL_STEPS=(1 "${SEL_STEPS[@]}")
     fi
     if [ "$needs_stow" -eq 1 ]; then
-        echo "  + 5 stow 를 함께 실행한다 (6 shell이 필요로 한다)"
+        echo "  + also run 5 stow (step 6 shell needs it)"
         SEL_STEPS=($(printf '%s\n' "${SEL_STEPS[@]}" 5 | sort -nu))
     fi
 fi
@@ -344,7 +370,7 @@ SEL_ENABLE=($(dedup "${SEL_ENABLE[@]}"))
 SEL_DISABLE=($(dedup "${SEL_DISABLE[@]}"))
 
 if [ ${#SEL_STEPS[@]} -eq 0 ] && [ ${#SEL_ENABLE[@]} -eq 0 ] && [ ${#SEL_DISABLE[@]} -eq 0 ]; then
-    echo "실행할 것이 없다."
+    echo "Nothing to run."
     exit 0
 fi
 

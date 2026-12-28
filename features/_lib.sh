@@ -72,7 +72,7 @@ require_feature() { # $1 features dir, $2 feature name
         echo "require_feature: feature '$2' not found" >&2
         return 1
     fi
-    bash "$script" --status >/dev/null 2>&1 && return 0
+    timeout 5 bash "$script" --status >/dev/null 2>&1 </dev/null && return 0
     echo "[dep] installing feature '$2'"
     bash "$script"
 }

@@ -2,7 +2,7 @@
 set -e
 
 echo "Reflector 설치 중..."
-sudo pacman -S --needed reflector rsync
+sudo pacman -S --needed --noconfirm reflector rsync
 
 echo "빠른 미러 서버로 업데이트 중..."
 sudo reflector \
