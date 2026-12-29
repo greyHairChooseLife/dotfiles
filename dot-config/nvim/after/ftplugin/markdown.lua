@@ -83,7 +83,7 @@ require("note_taking.link_shorten").attach(vim.api.nvim_get_current_buf())
 -- MEMO:: callout/표준 양식은 snippets/markdown.json. render-markdown 표준 방식 확정 시 prefix/body 재조정.
 -- ,t ,d ,D는 markdown 전용. 코드 주석 ,,T..는 lua/qol/snip.lua 유지.
 map("i", ",t", function()
-    vim.api.nvim_put({ "- [ ]   " }, "c", false, true)
+    vim.api.nvim_put({ "- [ ] " }, "c", false, true)
 end, { noremap = true, silent = true, buffer = true })
 
 map("i", ",d", function()

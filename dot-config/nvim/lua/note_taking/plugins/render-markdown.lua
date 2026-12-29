@@ -271,7 +271,7 @@ return {
             right_pad = 1, -- 체크박스 오른쪽에 추가할 여백
             unchecked = {
                 -- Replaces '[ ]' of 'task_list_marker_unchecked'
-                icon = "󰄱", --  ,󰄱
+                icon = "󰄱  ", --  ,󰄱
                 -- Highlight for the unchecked icon
                 highlight = "RenderMarkdownUnchecked",
                 -- Highlight for item associated with checked checkbox.
@@ -279,9 +279,9 @@ return {
             },
             checked = {
                 -- Replaces '[x]' of 'task_list_marker_checked'
-                icon = " 󰗠 DONE ",
-                -- custom done ([x] chip) never wins over this builtin, so the chip lives here
-                highlight = "RenderMarkdownMySimpleDone",
+                icon = "󰱒  ", -- '󰡖',  󰗠󰗡󰬧   󰣪 󱌸 󰵿  󰈸
+                -- Highligh for the checked icon
+                highlight = "RenderMarkdownChecked",
                 -- Highlight for item associated with checked checkbox.
                 scope_highlight = "RenderMarkdownCheckedScope",
             },
@@ -304,7 +304,7 @@ return {
                 cancel = { raw = "[cc]", rendered = " 󰜺 cancel ", highlight = "RenderMarkdownMySimpleCancel" },
                 checkbox_cancel = {
                     raw = "[c]",
-                    rendered = "",
+                    rendered = "  ",
                     highlight = "RenderMarkdownCancel",
                     scope_highlight = "RenderMarkdownCancelScope",
                 },
