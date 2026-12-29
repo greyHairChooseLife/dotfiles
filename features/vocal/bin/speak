@@ -1,0 +1,204 @@
+#!/bin/zsh
+
+# speak: 텍스트를 읽어 준다. Edge 온라인 합성을 문장 단위로 스트리밍한다.
+#   speak              클립보드 읽기
+#   speak 문장...       인자 텍스트 읽기
+#   speak -            표준 입력 읽기 (뒤에 옵션 가능)
+#   speak --file F     파일 읽기
+#   speak --plan       구간 계획 JSON만 출력한다 (재생 없음)
+#   speak --output F   mp3 파일로 저장한다 (재생 없음)
+#   speak cancel       재생 중인 합성과 재생을 멈춘다
+#   옵션: --rate N, --rate-en N, --rate-ko N, --voice-en V, --voice-ko V, --no-cache
+#
+# 재생 중 새 텍스트를 주면 기존 재생을 멈추고 새 텍스트를 읽기 시작한다.
+
+set -u
+
+WORKER="$HOME/.local/libexec/vocal/speak.py"
+
+STATE_DIR="${XDG_RUNTIME_DIR:-/tmp}/speak"
+LOCK_FILE="$STATE_DIR/lock"
+PID_FILE="$STATE_DIR/pid"
+NOTIFY_FILE="$STATE_DIR/notify"
+LOG_FILE="$STATE_DIR/last.log"
+
+mkdir -p "$STATE_DIR"
+
+# --- 헬퍼 ---
+lock_state() {
+    exec 9>"$LOCK_FILE"
+    flock -w 3 9 || {
+        notify-send "Speak" "Error: speak is busy"
+        exit 0
+    }
+}
+
+unlock_state() {
+    exec 9>&-
+}
+
+# 재생 중인 워커의 PID. 없으면 1을 반환한다.
+worker_pid() {
+    local pid comm
+    [ -r "$PID_FILE" ] || return 1
+    pid=$(<"$PID_FILE")
+    [ -n "$pid" ] || return 1
+    kill -0 "$pid" 2>/dev/null || return 1
+    # PID 재사용 방지
+    comm=$(</proc/$pid/comm 2>/dev/null) || return 1
+    [ "$comm" = "python3" ] || return 1
+    print -r -- "$pid"
+}
+
+# stop_worker <pid>: 프로세스 그룹 전체를 끝낸다.
+# 워커는 합성 작업과 재생기/디코더 자식을 같은 그룹에 두고 시작한다.
+stop_worker() {
+    local pid="$1" i
+    kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null
+    for i in {1..30}; do
+        kill -0 "$pid" 2>/dev/null || return 0
+        sleep 0.1
+    done
+    kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null
+    return 0
+}
+
+# notify_replace <id> <message> [extra args...]
+notify_replace() {
+    local id="$1" msg="$2"
+    shift 2
+    if [ -n "$id" ]; then
+        notify-send -r "$id" "$@" "Speak" "$msg"
+    else
+        notify-send "$@" "Speak" "$msg"
+    fi
+}
+
+# --- 취소 ---
+if [ "${1:-}" = "cancel" ] || [ "${1:-}" = "stop" ]; then
+    lock_state
+    nid=""
+    [ -r "$NOTIFY_FILE" ] && nid=$(<"$NOTIFY_FILE")
+    if pid=$(worker_pid); then
+        stop_worker "$pid"
+        notify_replace "$nid" "Stopped" -t 1500
+    else
+        notify_replace "$nid" "Nothing to stop" -t 1500
+    fi
+    rm -f "$PID_FILE" "$NOTIFY_FILE"
+    unlock_state
+    exit 0
+fi
+
+# --- 입력 해석 ---
+mode="play"
+output=""
+input_file=""
+input_text=""
+have_text=0
+use_stdin=0
+worker_args=()
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --plan)
+            mode="plan"; shift ;;
+        --output)
+            mode="output"; output="${2:-}"; shift 2 ;;
+        --file)
+            input_file="${2:-}"; shift 2 ;;
+        --text)
+            input_text="${2:-}"; have_text=1; shift 2 ;;
+        --rate|--rate-en|--rate-ko|--voice-en|--voice-ko)
+            worker_args+=("$1" "${2:-}"); shift 2 ;;
+        --no-cache)
+            worker_args+=("--no-cache"); shift ;;
+        -)
+            use_stdin=1; shift ;;
+        *)
+            break ;;
+    esac
+done
+
+if [ $# -gt 0 ]; then
+    if [ "$have_text" = 1 ] || [ -n "$input_file" ] || [ "$use_stdin" = 1 ]; then
+        notify-send "Speak" "Error: text input given twice"
+        exit 1
+    fi
+    input_text="$*"
+    have_text=1
+fi
+
+if [ ! -x "$WORKER" ] && [ ! -r "$WORKER" ]; then
+    notify-send "Speak" "Error: speak worker missing, run vocal install first"
+    exit 1
+fi
+if ! command -v python3 >/dev/null; then
+    notify-send "Speak" "Error: python3 not found"
+    exit 1
+fi
+if [ "$mode" = "play" ]; then
+    for dep in paplay ffmpeg; do
+        if ! command -v "$dep" >/dev/null; then
+            notify-send "Speak" "Error: $dep not found"
+            exit 1
+        fi
+    done
+fi
+
+tmp=$(mktemp "$STATE_DIR/input-XXXXXXXX.txt")
+if [ -n "$input_file" ]; then
+    if ! cp -- "$input_file" "$tmp"; then
+        notify-send "Speak" "Error: cannot read $input_file"
+        rm -f "$tmp"
+        exit 1
+    fi
+elif [ "$have_text" = 1 ]; then
+    print -rn -- "$input_text" > "$tmp"
+elif [ "$use_stdin" = 1 ]; then
+    cat > "$tmp"
+else
+    if ! xclip -o -selection clipboard > "$tmp" 2>/dev/null; then
+        notify-send "Speak" "Error: clipboard is empty"
+        rm -f "$tmp"
+        exit 1
+    fi
+fi
+
+if [ ! -s "$tmp" ]; then
+    notify-send "Speak" "Error: no text to speak"
+    rm -f "$tmp"
+    exit 1
+fi
+
+# --- 재생 없는 모드는 그대로 실행한다 ---
+if [ "$mode" = "plan" ]; then
+    exec python3 "$WORKER" --plan --file "$tmp" --delete-input "${worker_args[@]}"
+fi
+if [ "$mode" = "output" ]; then
+    exec python3 "$WORKER" --output "$output" --file "$tmp" --delete-input "${worker_args[@]}"
+fi
+
+# --- 재생 시작 ---
+lock_state
+
+# 재생 중이면 멈추고 새로 시작한다
+nid=""
+if pid=$(worker_pid); then
+    stop_worker "$pid"
+    [ -r "$NOTIFY_FILE" ] && nid=$(<"$NOTIFY_FILE")
+    rm -f "$PID_FILE"
+fi
+rm -f "$LOG_FILE"
+
+# -p: 알림 ID 출력 -> 파일에 저장해 이후 알림을 덮어쓴다
+if [ -z "$nid" ]; then
+    nid=$(notify-send -p -t 0 -h string:bgcolor:#50cd5a -h string:fgcolor:#333342 "Speak" "Speaking...")
+    [ -n "$nid" ] && print -r -- "$nid" > "$NOTIFY_FILE"
+fi
+
+# 9>&-: 워커가 잠금 fd를 물려받으면 잠금이 영원히 풀리지 않는다
+python3 "$WORKER" --file "$tmp" --delete-input --setsid --notify-id "$nid" "${worker_args[@]}" 9>&- >"$LOG_FILE" 2>&1 &
+print -r -- "$!" > "$PID_FILE"
+
+unlock_state

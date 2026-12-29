@@ -98,6 +98,10 @@ bindsym $mod+F5 exec terminal -e 'mocp'
 # --release: 키를 누른 채 유지하면 key repeat이 토글을 반복 실행한다
 bindsym --release $mod+i exec --no-startup-id ~/.local/bin/vocal
 bindsym --release $mod+Shift+i exec --no-startup-id ~/.local/bin/vocal cancel
+bindsym --release $mod+o exec --no-startup-id ~/.local/bin/speak
+bindsym --release $mod+Shift+o exec --no-startup-id ~/.local/bin/speak cancel
+bindsym --release $mod+u exec --no-startup-id ~/.local/bin/secretary-agent
+bindsym --release $mod+Shift+u exec --no-startup-id ~/.local/bin/secretary-agent cancel
 # bindsym $mod+t exec --no-startup-id pkill picom
 bindsym $mod+Ctrl+t exec --no-startup-id picom -b
 bindsym $mod+Shift+p exec --no-startup-id flameshot gui

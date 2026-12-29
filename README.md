@@ -52,6 +52,7 @@ dotfiles/
 | `base` | 공용 기반: `find_file`, `show_spinner` |
 | `battery` | 배터리 30/10/5%에서 dunst 알림 (`battery-notify` + user timer) |
 | `picker` | fzf 선택 → tmux pane에 경로 입력 (`agent_file_picker`, `find_file_tmux`, `rg_picker`), 디렉토리 이동 (`find_dir`) |
+| `secretary-agent` | 음성 대화 전용 비서 (`secretary-agent`): 녹음 → 전용 pi 세션 → 음성 응답 |
 | `code-search` | 검색 결과를 nvim으로 (`rg_fzf_search`, `sg_fzf_search`) |
 | `keyboard` | 내장/BT 키보드 전환 (`btkb`) |
 | `lid` | suspend 시 aven 보고서와 timew 정지, resume 시 floating nvim |
@@ -62,7 +63,7 @@ dotfiles/
 | `system-tuning` | CPU governor / TLP / EPP udev 규칙 |
 | `misc` | `txt2pdf`, 파일·docker 이미지 공유 |
 | `audio` | PipeWire user 유닛 기동 (`pipewire.socket`, `pipewire-pulse.socket`, `wireplumber.service`). TUI는 `wiremix` |
-| `vocal` | 녹음 → 전사 (Cohere Nano 로컬) |
+| `vocal` | 녹음 → 전사 (Cohere Nano 로컬), 텍스트 → 음성 재생 (`speak`, Edge 온라인) |
 | `notif` | dunst 알림 히스토리를 rofi 목록으로 (`rofi-notif`) |
 | `menu` | rofi 모드 메뉴 단일 진입점 (`rofi-menu`) |
 | `study-english` | 사전 조회 (`dictionary`) + 학습 노트 생성 참고 구현 |

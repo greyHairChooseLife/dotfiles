@@ -5,6 +5,7 @@ rofi 모드 메뉴. 키바인드 하나(`$mod+n`)로 열고, row를 고르면 **
 
 -   `windows`: rofi window 모드
 -   `notifications`: `rofi-notif` (dunst 히스토리)
+-   세션 식별자 행: 비서 하위 메뉴. 표시 이름은 식별자만 보여주고 내부 키는 숨긴다. `start`는 현재 세션을 화면으로 열고, `new`는 새 세션을 만들어 화면으로 연다. 둘 다 ghostty에서 인터랙티브 셸 함수를 실행한다
 -   매칭되는 row가 없는 문자열을 입력하고 Enter: 웹 검색. 접두사로 엔진을 고른다.
     -   `dunst rofi`: Google
     -   `w dunst rofi`: 영문 Wikipedia
@@ -19,7 +20,8 @@ rofi 모드 메뉴. 키바인드 하나(`$mod+n`)로 열고, row를 고르면 **
 없으므로 거기서는 `Shift+Left`(`kb-mode-previous`)로 돌아온다.
 
 키바인드는 `$mod+n` 하나다(`$mod+Shift+n` drun은 그대로). `morc_menu`는 없어졌고 `$mod+z`도
-걸지 않았다. 의존: `features/notif`, `rofi`, 브라우저(`firefox-developer-edition` 또는 `$BROWSER`), `xdg-open`.
+걸지 않았다. 의존: `features/notif`, `rofi`, 브라우저(`firefox-developer-edition` 또는 `$BROWSER`), `xdg-open`,
+비서 항목은 `features/secretary-agent`와 `ghostty`가 추가로 필요하다.
 
 ## 구조
 

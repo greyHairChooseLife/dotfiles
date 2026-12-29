@@ -41,6 +41,33 @@ lid_state() {
     printf '%s' "${state:-off}"
 }
 
+# Secretary submenu. Script mode is stateless between invocations, so each
+# row carries an internal key before the NUL; the display attribute shows
+# only the clean label (session id, start, new) without the key.
+secretary_session_id() {
+    local id="secretary-agent" file="${XDG_STATE_HOME:-$HOME/.local/state}/secretary-agent/current-session"
+    if [ -r "$file" ]; then
+        id=$(head -n 1 "$file" | tr -d ' \t\r\n')
+    fi
+    case "$id" in
+        *[!A-Za-z0-9._-]*|"") id="secretary-agent" ;;
+    esac
+    printf '%s' "$id"
+}
+
+secretary_menu() {
+    printf '\0prompt\x1fsecretary\n'
+    printf '\0message\x1fEnter: run\n'
+    printf 'secretary-start\0display\x1fstart\n'
+    printf 'secretary-new\0display\x1fnew\n'
+    printf '← back\n'
+}
+
+launch_secretary() {
+    local fn="$1"
+    setsid ghostty --gtk-single-instance=false -e zsh -i -c "$fn" >/dev/null 2>&1 &
+}
+
 toggle_lid_hold() {
     local state body
     "$HOME/.local/bin/lid-inhibit" toggle >/dev/null 2>&1 || true
@@ -58,12 +85,16 @@ if [ -n "${ROFI_RETV:-}" ]; then
         0)
             printf '\0prompt\x1frofi\n'
             printf '\0message\x1fEnter: switch mode / text: Google, w text: Wikipedia\n'
-            printf 'windows\nnotifications\nlid hold: %s\n' "$(lid_state)"
+            printf 'windows\nnotifications\nsecretary-menu\0display\x1f%s\nlid hold: %s\n' "$(secretary_session_id)" "$(lid_state)"
             ;;
         1)
             case "${1:-}" in
                 windows) printf '\0switch-mode\x1fwindow\n' ;;
                 notifications) printf '\0switch-mode\x1fnotif\n' ;;
+                secretary-menu) secretary_menu ;;
+                secretary-start) launch_secretary secretary ;;
+                secretary-new) launch_secretary secretary-new ;;
+                "← back") printf '\0switch-mode\x1fmenu\n' ;;
                 lid\ hold:*) toggle_lid_hold ;;
                 *) open_search "${1:-}" ;;
             esac
