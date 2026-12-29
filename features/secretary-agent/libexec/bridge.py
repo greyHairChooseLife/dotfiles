@@ -11,6 +11,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -28,7 +29,7 @@ STATE_HOME_DIR = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/
 SESSION_DIR = STATE_HOME_DIR / "sessions"
 SESSION_ID_FILE = STATE_HOME_DIR / "current-session"
 SYSTEM_PROMPT_FILE = Path(__file__).resolve().parent / "system-prompt.md"
-PI_MODEL = os.environ.get("SECRETARY_PI_MODEL") or "opencode-go/muse-ember-1.1:xhigh"
+AGENT_MODEL = os.environ.get("SECRETARY_AGENT_MODEL") or "opencode-go/muse-ember-1.1:xhigh"
 
 
 def load_speak():
@@ -41,6 +42,17 @@ def load_speak():
 
 sys.dont_write_bytecode = True  # 공용 폴더에 캐시가 생기면 설치 상태 검사가 깨진다
 speak = load_speak()
+
+
+def agent_bin() -> str:
+    """에이전트 바이너리. 환경변수가 우선하고, 없으면 pi-bolt를 pi보다 먼저 찾는다."""
+    configured = os.environ.get("SECRETARY_AGENT_BIN")
+    if configured:
+        return configured
+    found = shutil.which("pi-bolt") or shutil.which("pi")
+    if not found:
+        raise RuntimeError("pi-bolt나 pi가 PATH에 없습니다")
+    return found
 
 
 def current_session_id() -> str:
@@ -225,7 +237,7 @@ class Bridge:
             raise RuntimeError("세션을 화면으로 열고 있습니다. 닫은 뒤 사용하세요")
         SESSION_DIR.mkdir(parents=True, exist_ok=True)
         system_prompt = SYSTEM_PROMPT_FILE.read_text(encoding="utf-8")
-        pi_bin = os.environ.get("SECRETARY_PI_BIN") or "pi"
+        pi_bin = agent_bin()
         session_id = current_session_id()
         cmd = [
             pi_bin, "--mode", "rpc",
@@ -236,7 +248,7 @@ class Bridge:
         # 모델(:xhigh 포함)은 새 세션을 만들 때만 넘긴다. 재개할 때 넘기면
         # 세션 파일에 저장된 모델과 thinking level을 덮어 버린다.
         if not session_exists(session_id):
-            cmd += ["--model", PI_MODEL]
+            cmd += ["--model", AGENT_MODEL]
         cmd += ["--auto-approve"]
         self.pi_proc = await asyncio.create_subprocess_exec(
             *cmd,
@@ -245,7 +257,7 @@ class Bridge:
             cwd=str(Path.home()), start_new_session=True,
         )
         (STATE_DIR / "pi.pid").write_text(str(self.pi_proc.pid))
-        log(f"pi 시작 pid={self.pi_proc.pid}")
+        log(f"에이전트 시작 ({pi_bin}) pid={self.pi_proc.pid}")
 
     async def pi_send(self, obj: dict, wait: bool = True):
         self.request_seq += 1

@@ -52,7 +52,7 @@ dotfiles/
 | `base` | 공용 기반: `find_file`, `show_spinner` |
 | `battery` | 배터리 30/10/5%에서 dunst 알림 (`battery-notify` + user timer) |
 | `picker` | fzf 선택 → tmux pane에 경로 입력 (`agent_file_picker`, `find_file_tmux`, `rg_picker`), 디렉토리 이동 (`find_dir`) |
-| `secretary-agent` | 음성 대화 전용 비서 (`secretary-agent`): 녹음 → 전용 pi 세션 → 음성 응답 |
+| `secretary-agent` | 음성 대화 전용 비서 (`secretary-agent`): 녹음 → 전용 에이전트 세션(pi-bolt 우선) → 음성 응답 |
 | `code-search` | 검색 결과를 nvim으로 (`rg_fzf_search`, `sg_fzf_search`) |
 | `keyboard` | 내장/BT 키보드 전환 (`btkb`) |
 | `lid` | suspend 시 aven 보고서와 timew 정지, resume 시 floating nvim |

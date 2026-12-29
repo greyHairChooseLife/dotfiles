@@ -12,18 +12,20 @@ i3에서 `$mod+u`(시작/완료/끼어들기), `$mod+Shift+u`(전부 중단)로 
 
 1.  `$mod+u`를 누르면 녹음을 시작한다.
 2.  다시 누르면 녹음을 멈추고 전사한다. 전사 언어는 자동 감지이다.
-3.  전사한 글을 전용 pi 세션에 질문으로 보낸다. 세션은 고정 식별자를 쓰고 RPC로 붙는다.
+3.  전사한 글을 전용 에이전트 세션에 질문으로 보낸다. 세션은 고정 식별자를 쓰고 RPC로 붙는다.
 4.  응답이 생성되는 동안 문장이 완성되는 대로 합성해서 재생한다.
 5.  응답 중 `$mod+u`를 누르면 재생과 생성을 멈추고 새 녹음을 시작한다.
 6.  `$mod+Shift+u`는 녹음과 전사와 생성과 재생을 전부 멈춘다.
 
-브리지와 pi 프로세스는 턴이 끝나도 산다. 대기 상태에서는 pi 세션을 메모리에 유지한 채 다음 시작 신호를 기다리고, 30분 동안 신호가 없으면 함께 종료한다. 그래서 매 턴마다 프로세스를 새로 켜는 비용이 없다.
+브리지와 에이전트 프로세스는 턴이 끝나도 산다. 대기 상태에서는 에이전트 세션을 메모리에 유지한 채 다음 시작 신호를 기다리고, 30분 동안 신호가 없으면 함께 종료한다. 그래서 매 턴마다 프로세스를 새로 켜는 비용이 없다.
 
-pi는 기본 모델 `opencode-go/muse-ember-1.1:xhigh`와 자동 승인으로 시작한다. 모델은 환경변수 `SECRETARY_PI_MODEL`로 바꿀 수 있다. 이 모델 지정은 새 세션을 만들 때만 쓴다. 기존 세션을 다시 열 때는 `--model`을 넘기지 않으므로 세션에 저장된 모델과 thinking level이 그대로 복원된다. 화면으로 열 때도 같은 규칙을 쓴다.
+에이전트 바이너리는 환경변수 `SECRETARY_AGENT_BIN`으로 지정한다. 지정하지 않으면 PATH에서 `pi-bolt`를 먼저 찾고, 없으면 `pi`를 쓴다. 둘 다 없으면 오류를 낸다. 음성 세션과 화면 세션은 같은 규칙으로 고른다.
+
+기본 모델 `opencode-go/muse-ember-1.1:xhigh`와 자동 승인은 pi-bolt와 pi 모두에 같은 플래그(`--model`, `--auto-approve`)로 넘긴다. 모델은 환경변수 `SECRETARY_AGENT_MODEL`로 바꿀 수 있다. 이 모델 지정은 새 세션을 만들 때만 쓴다. 기존 세션을 다시 열 때는 `--model`을 넘기지 않으므로 세션에 저장된 모델과 thinking level이 그대로 복원된다. 화면으로 열 때도 같은 규칙을 쓴다. 기존 이름 `SECRETARY_PI_BIN`과 `SECRETARY_PI_MODEL`은 더 이상 읽지 않는다.
 
 ## 화면으로 열기
 
-셸 함수는 없고 rofi에서만 연다. rofi 비서 하위 메뉴의 `attach`는 현재 전용 세션을 pi 화면으로 열고, `new`는 새 세션 식별자를 만들어 현재 세션으로 지정하고 화면으로 연다. 둘 다 ghostty에서 `secretary-agent tui attach|new`를 실행한다. 음성 쪽도 새 세션을 쓴다. 이전 세션 파일은 삭제하지 않고 남는다.
+셸 함수는 없고 rofi에서만 연다. rofi 비서 하위 메뉴의 `attach`는 현재 전용 세션을 에이전트 화면으로 열고, `new`는 새 세션 식별자를 만들어 현재 세션으로 지정하고 화면으로 연다. 둘 다 ghostty에서 `secretary-agent tui attach|new`를 실행한다. 음성 쪽도 새 세션을 쓴다. 이전 세션 파일은 삭제하지 않고 남는다.
 
 현재 세션 식별자는 `~/.local/state/secretary-agent/current-session` 파일에 적힌다. 파일이 없으면 기본값 `secretary-agent`를 쓴다.
 
@@ -60,7 +62,7 @@ pi는 기본 모델 `opencode-go/muse-ember-1.1:xhigh`와 자동 승인으로 �
 
 ## 의존
 
-`parecord`, CrispASR 바이너리와 모델(`vocal`의 `libexec/setup.sh`로 준비), `pi`, `python-edge-tts`, `ffmpeg`, `paplay`, `xclip`, `flock`, `notify-send` (dunst).
+`parecord`, CrispASR 바이너리와 모델(`vocal`의 `libexec/setup.sh`로 준비), `pi-bolt` (없으면 `pi`로 대체 가능), `python-edge-tts`, `ffmpeg`, `paplay`, `xclip`, `flock`, `notify-send` (dunst).
 
 전용 세션 지시문은 `libexec/system-prompt.md`에서 바꾼다.
 
