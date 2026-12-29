@@ -2,7 +2,7 @@
 # Adjust one task's recorded time, its newest interval first.
 #
 #   tw-fix TIME-YHBF -80   drop 80 minutes from that task's recorded time
-#   tw-fix TIME-YHBF +15   let its newest interval run 15 minutes longer
+#   tw-fix TIME-YHBF +15   start its newest interval 15 minutes earlier
 #
 # Only intervals carrying the task's ref are touched; other tasks keep their
 # time. Fabricated `legacy` intervals are ignored.
@@ -12,7 +12,11 @@
 # shortened so that exactly N minutes disappear. A running interval counts up to
 # now, and is stopped when it is the one being shortened.
 #
-# A positive amount only extends the newest interval, and only when it is closed.
+# A positive amount moves the newest interval's start back by that many
+# minutes; its end is unchanged, so nothing is recorded in the future. This
+# works whether the interval is running or closed. A task with no interval
+# yet gets a new [now-N, now] interval instead. If the added stretch would
+# overlap any interval (legacy ones included), the fix aborts before applying.
 #
 # The plan is printed and needs confirmation, because it can delete intervals.
 # Pass --yes to skip the question; it is required when stdin is not a terminal.
@@ -23,7 +27,7 @@ bin=$(dirname "$(readlink -f "$0")")
 usage() {
     echo "usage: tw-fix <aven-ref> -<minutes> | +<minutes> [--yes]" >&2
     echo "  tw-fix TIME-YHBF -80   drop 80 minutes from that task" >&2
-    echo "  tw-fix TIME-YHBF +15   extend its newest interval by 15 minutes" >&2
+    echo "  tw-fix TIME-YHBF +15   start its newest interval 15 minutes earlier" >&2
     exit 2
 }
 
@@ -42,6 +46,40 @@ compact_to_iso() {
 }
 
 clock() { date -d "@$1" +%H:%M; }
+stamp() { date -d "@$1" '+%Y-%m-%d %H:%M'; }
+
+confirm() {
+    [ "$assume_yes" = "1" ] && return 0
+    [ -t 0 ] || { echo "tw-fix: pass --yes when stdin is not a terminal" >&2; exit 1; }
+    read -r -p "apply? [y/N] " reply
+    case "$reply" in y | Y) ;; *) echo "cancelled"; exit 0 ;; esac
+}
+
+# first_overlap <start-epoch> <end-epoch>
+# Prints "start-epoch<TAB>end-epoch-or-empty<TAB>tags" for the first interval
+# overlapping [start, end), or nothing. An open interval overlaps any window
+# after its start. Every interval counts, legacy included: timew itself would
+# reject the overlap even though legacy intervals are never the target.
+first_overlap() {
+    timew export | jq -r --argjson ws "$1" --argjson we "$2" '
+        def ep: strptime("%Y%m%dT%H%M%SZ") | mktime;
+        [ .[] | (.start | ep) as $s
+              | (if has("end") then (.end | ep) else null end) as $e
+              | select($s < $we and ($e == null or $e > $ws))
+              | "\($s)\t\($e // "")\t\(.tags | join(","))" ]
+        | .[0] // empty'
+}
+
+abort_overlap() { # <overlap-line> <minutes>
+    local line=$1 s e tags
+    IFS=$'\t' read -r s e tags <<<"$line"
+    if [ -n "$e" ]; then
+        echo "tw-fix: +${2}m would overlap $tags ($(stamp "$s") -> $(stamp "$e")); nothing changed" >&2
+    else
+        echo "tw-fix: +${2}m would overlap $tags (started $(stamp "$s"), still running); nothing changed" >&2
+    fi
+    exit 1
+}
 
 # Global interval reference ("@3") for a start timestamp. Ids renumber as
 # intervals are deleted, so this is recomputed for every action.
@@ -111,32 +149,51 @@ mine=$(timew export | jq -c --arg id "$task_id" --arg ref "${ref^^}" '
                    | (($t | index($id)) != null or ($t | index($ref)) != null))
           | select((.tags // []) | index("legacy") == null) ]
 ')
-if [ "$(jq 'length' <<<"$mine")" = "0" ]; then
+# A negative amount needs recorded time to remove; a positive one does not:
+# with no interval yet it records a fresh [now-N, now] interval below.
+if [ "$sign" = "-" ] && [ "$(jq 'length' <<<"$mine")" = "0" ]; then
     echo "tw-fix: no recorded time for $ref ($title)" >&2
     exit 1
 fi
 
 if [ "$sign" = "+" ]; then
+    now=$(date +%s)
+
+    if [ "$(jq 'length' <<<"$mine")" = "0" ]; then
+        new_start=$((now - minutes * 60))
+        overlap=$(first_overlap "$new_start" "$now")
+        [ -n "$overlap" ] && abort_overlap "$overlap" "$minutes"
+        printf 'record  %s  %s -> %s  %s\n' \
+            "$title" "$(stamp "$new_start")" "$(stamp "$now")" \
+            "$(human $((minutes * 60)))"
+        confirm
+        timew track "$(date -d "@$new_start" '+%Y-%m-%dT%H:%M:%S')" \
+            - "$(date -d "@$now" '+%Y-%m-%dT%H:%M:%S')" "$task_id" >/dev/null
+        exit 0
+    fi
+
     last=$(jq -c '.[-1]' <<<"$mine")
-    if [ "$(jq -r 'has("end")' <<<"$last")" != "true" ]; then
-        echo "tw-fix: that interval is still running and already counts to now" >&2
-        exit 1
-    fi
     start_raw=$(jq -r '.start' <<<"$last")
-    end_raw=$(jq -r '.end' <<<"$last")
     start_epoch=$(date -d "$(compact_to_iso "$start_raw")" +%s)
-    end_epoch=$(date -d "$(compact_to_iso "$end_raw")" +%s)
-    length=$((end_epoch - start_epoch))
-    printf 'extend  %s  %s -> %s  %s -> %s\n' \
-        "$title" "$(clock "$start_epoch")" "$(clock "$end_epoch")" \
-        "$(human "$length")" "$(human $((length + minutes * 60)))"
-    if [ "$assume_yes" != "1" ]; then
-        [ -t 0 ] || { echo "tw-fix: pass --yes when stdin is not a terminal" >&2; exit 1; }
-        read -r -p "apply? [y/N] " reply
-        case "$reply" in y | Y) ;; *) echo "cancelled"; exit 0 ;; esac
+    if [ "$(jq -r 'has("end")' <<<"$last")" = "true" ]; then
+        end_epoch=$(date -d "$(compact_to_iso "$(jq -r '.end' <<<"$last")")" +%s)
+        running=""
+    else
+        end_epoch=$now
+        running=" (running)"
     fi
+    new_start=$((start_epoch - minutes * 60))
+    overlap=$(first_overlap "$new_start" "$start_epoch")
+    [ -n "$overlap" ] && abort_overlap "$overlap" "$minutes"
+    length=$((end_epoch - start_epoch))
+    printf 'extend back  %s\n' "$title"
+    printf '  start %s -> %s  end %s%s  %s -> %s\n' \
+        "$(stamp "$start_epoch")" "$(stamp "$new_start")" \
+        "$(stamp "$end_epoch")" "$running" \
+        "$(human "$length")" "$(human $((length + minutes * 60)))"
+    confirm
     id=$(ref_of_start "$start_raw")
-    timew lengthen "$id" "${minutes}mins" >/dev/null
+    timew modify start "$id" "$(date -d "@$new_start" '+%Y-%m-%dT%H:%M:%S')" >/dev/null
     exit 0
 fi
 
@@ -197,11 +254,7 @@ for line in "${plan[@]}"; do
     fi
 done
 
-if [ "$assume_yes" != "1" ]; then
-    [ -t 0 ] || { echo "tw-fix: pass --yes when stdin is not a terminal" >&2; exit 1; }
-    read -r -p "apply? [y/N] " reply
-    case "$reply" in y | Y) ;; *) echo "cancelled"; exit 0 ;; esac
-fi
+confirm
 
 for line in "${plan[@]}"; do
     IFS=$'\t' read -r kind start_raw start_epoch end_epoch length is_open <<<"$line"

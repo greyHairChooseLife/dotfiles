@@ -49,36 +49,33 @@ mine=$(timew export | jq -c --arg id "$task_id" --arg ref "$ref" '
                       or ($ref != "" and ($t | index($ref)) != null)))
           | select((.tags // []) | index("legacy") == null) ]
 ')
-if [ "$(jq 'length' <<<"$mine")" = "0" ]; then
-    echo "no recorded time for ${ref:-$task_id}"
-    echo "$title"
-    pause
-    exit 0
-fi
-
 now=$(date +%s)
 echo "$title"
-echo "newest first"
-while IFS=$'\t' read -r start end; do
-    start_epoch=$(date -d "$(printf '%s-%s-%sT%s:%s:%sZ' \
-        "${start:0:4}" "${start:4:2}" "${start:6:2}" \
-        "${start:9:2}" "${start:11:2}" "${start:13:2}")" +%s)
-    if [ "$end" = "null" ]; then
-        end_epoch=$now
-        state=" (running)"
-    else
-        end_epoch=$(date -d "$(printf '%s-%s-%sT%s:%s:%sZ' \
-            "${end:0:4}" "${end:4:2}" "${end:6:2}" \
-            "${end:9:2}" "${end:11:2}" "${end:13:2}")" +%s)
-        state=""
-    fi
-    s=$((end_epoch - start_epoch))
-    h=$((s / 3600))
-    m=$((s % 3600 / 60))
-    if [ "$h" -gt 0 ]; then len="${h}h $(printf '%02d' "$m")m"; else len="${m}m"; fi
-    printf '  %s -> %s  %-8s%s\n' \
-        "$(date -d "@$start_epoch" +%H:%M)" "$(date -d "@$end_epoch" +%H:%M)" "$len" "$state"
-done < <(jq -r 'reverse[:3][] | "\(.start)\t\(.end // "null")"' <<<"$mine")
+if [ "$(jq 'length' <<<"$mine")" = "0" ]; then
+    echo "no recorded time yet (+N records [now-N, now])"
+else
+    echo "newest first"
+    while IFS=$'\t' read -r start end; do
+        start_epoch=$(date -d "$(printf '%s-%s-%sT%s:%s:%sZ' \
+            "${start:0:4}" "${start:4:2}" "${start:6:2}" \
+            "${start:9:2}" "${start:11:2}" "${start:13:2}")" +%s)
+        if [ "$end" = "null" ]; then
+            end_epoch=$now
+            state=" (running)"
+        else
+            end_epoch=$(date -d "$(printf '%s-%s-%sT%s:%s:%sZ' \
+                "${end:0:4}" "${end:4:2}" "${end:6:2}" \
+                "${end:9:2}" "${end:11:2}" "${end:13:2}")" +%s)
+            state=""
+        fi
+        s=$((end_epoch - start_epoch))
+        h=$((s / 3600))
+        m=$((s % 3600 / 60))
+        if [ "$h" -gt 0 ]; then len="${h}h $(printf '%02d' "$m")m"; else len="${m}m"; fi
+        printf '  %s -> %s  %-8s%s\n' \
+            "$(date -d "@$start_epoch" '+%Y-%m-%d %H:%M')" "$(date -d "@$end_epoch" '+%Y-%m-%d %H:%M')" "$len" "$state"
+    done < <(jq -r 'reverse[:3][] | "\(.start)\t\(.end // "null")"' <<<"$mine")
+fi
 echo
 
 if ! read -r -p "minutes to remove (-80) or add (+15): " answer; then
