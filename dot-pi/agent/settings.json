@@ -15,6 +15,7 @@
     "blockImages": false
   },
   "editorPaddingX": 1,
+  "showHardwareCursor": true,
   "hideThinkingBlock": true,
   "tuiMode": "regular",
   "quietStartup": true,
