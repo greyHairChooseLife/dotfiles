@@ -71,14 +71,15 @@ def log(msg: str) -> None:
     print(f"secretary-agent: {msg}", file=sys.stderr, flush=True)
 
 
-def notify(notify_id: str | None, message: str, timeout_ms: int = 0) -> None:
+def notify(notify_id: str | None, message: str, timeout_ms: int = 0, *, highlight: bool = False) -> None:
     if not notify_id:
         return
+    argv = ["notify-send", "-r", notify_id, "-t", str(timeout_ms)]
+    if highlight:
+        argv += ["-h", "string:bgcolor:#ffcc00", "-h", "string:fgcolor:#333342"]
+    argv += ["Secretary", message]
     try:
-        subprocess.run(
-            ["notify-send", "-r", notify_id, "-t", str(timeout_ms), "Secretary", message],
-            check=False, timeout=5,
-        )
+        subprocess.run(argv, check=False, timeout=5)
     except Exception:
         pass
 
@@ -179,7 +180,7 @@ class Bridge:
             await asyncio.sleep(0.2)
             return os.environ["SECRETARY_ANSWER_TEXT"]
         write_phase("recording" if kind == "prompt" else "answer-recording")
-        notify(self.notify_id, "Listening...")
+        notify(self.notify_id, "Listening...", highlight=True)
         STATE_DIR.mkdir(parents=True, exist_ok=True)
         stop_flag = STATE_DIR / "stop-recording"
         stop_flag.unlink(missing_ok=True)
@@ -450,7 +451,7 @@ class Bridge:
         self.progress_texts = []
         self.reader_error = None
         write_phase("thinking")
-        notify(self.notify_id, "Thinking...")
+        notify(self.notify_id, "Thinking...", highlight=True)
         player_task = asyncio.create_task(
             speak.play_segments(self.seg_source(), self.backend, use_cache=True)
         )
@@ -521,7 +522,6 @@ async def amain(args) -> int:
                 prompt_text = await bridge.record_and_transcribe("prompt")
             else:
                 write_phase("idle")
-                notify(args.notify_id, "Done", 1500)
                 if not await bridge.wait_for_start(args.idle_timeout_sec):
                     log("유휴 시간 초과로 종료한다")
                     return 0
@@ -542,6 +542,7 @@ async def amain(args) -> int:
             except Exception:
                 pass
             await bridge.run_turn(prompt_text)
+            notify(args.notify_id, "Done", 1500)
             if args.once:
                 return 0
     except Exception as exc:
@@ -576,7 +577,6 @@ def main() -> int:
         code = asyncio.run(amain(args))
     except KeyboardInterrupt:
         return 130
-    notify(args.notify_id, "Done" if code == 0 else "Stopped", 1500)
     return code
 
 
