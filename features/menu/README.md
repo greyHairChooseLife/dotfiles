@@ -5,7 +5,7 @@ rofi 모드 메뉴. 키바인드 하나(`$mod+n`)로 열고, row를 고르면 **
 
 -   `windows`: rofi window 모드
 -   `notifications`: `rofi-notif` (dunst 히스토리)
--   세션 식별자 행: 비서 하위 메뉴. 표시 이름은 식별자만 보여주고 내부 키는 숨긴다. `start`는 현재 세션을 화면으로 열고, `new`는 새 세션을 만들어 화면으로 연다. 둘 다 ghostty에서 인터랙티브 셸 함수를 실행한다
+-   세션 식별자 행: 비서 하위 메뉴. 표시 이름은 식별자만 보여주고 내부 키는 숨긴다. `attach`는 현재 세션을 화면으로 열고, `new`는 새 세션을 만들어 화면으로 연다. 둘 다 ghostty에서 `secretary-agent tui attach|new`를 실행한다
 -   매칭되는 row가 없는 문자열을 입력하고 Enter: 웹 검색. 접두사로 엔진을 고른다.
     -   `dunst rofi`: Google
     -   `w dunst rofi`: 영문 Wikipedia

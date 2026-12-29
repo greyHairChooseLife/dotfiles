@@ -51,6 +51,10 @@ def current_session_id() -> str:
     return sid if re.fullmatch(r"[A-Za-z0-9._-]+", sid) else "secretary-agent"
 
 
+def session_exists(session_id: str) -> bool:
+    return any(SESSION_DIR.glob(f"*_{session_id}.jsonl"))
+
+
 def log(msg: str) -> None:
     print(f"secretary-agent: {msg}", file=sys.stderr, flush=True)
 
@@ -222,14 +226,18 @@ class Bridge:
         SESSION_DIR.mkdir(parents=True, exist_ok=True)
         system_prompt = SYSTEM_PROMPT_FILE.read_text(encoding="utf-8")
         pi_bin = os.environ.get("SECRETARY_PI_BIN") or "pi"
+        session_id = current_session_id()
         cmd = [
             pi_bin, "--mode", "rpc",
-            "--session-id", current_session_id(),
+            "--session-id", session_id,
             "--session-dir", str(SESSION_DIR),
             "--system-prompt", system_prompt,
-            "--model", PI_MODEL,
-            "--auto-approve",
         ]
+        # 모델(:xhigh 포함)은 새 세션을 만들 때만 넘긴다. 재개할 때 넘기면
+        # 세션 파일에 저장된 모델과 thinking level을 덮어 버린다.
+        if not session_exists(session_id):
+            cmd += ["--model", PI_MODEL]
+        cmd += ["--auto-approve"]
         self.pi_proc = await asyncio.create_subprocess_exec(
             *cmd,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
