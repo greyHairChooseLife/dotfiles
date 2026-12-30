@@ -36,6 +36,7 @@ twr --context  # the full task: title, description, metadata, notes
 -   Prefer `#` headers for organization
 -   Use `-` for bullet points
 -   When generating Markdown files, use 4 spaces between the list marker and text (`-   item`, `1.  item`), and 4 spaces for nested list indentation.
+-   For checkbox items, use exactly `- [ ] text` and `- [x] text`: one space after `-`, one space after `]`. This overrides the marker-column rule.
 -   Break down complex ideas into digestible chunks
 -   Don't use linebreak syntax (`---`)
 

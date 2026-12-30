@@ -81,6 +81,13 @@ M.items = {
         eg = { before = "title\n---\nbody", after = "title\nbody" },
     },
     {
+        desc = "Remove empty lines",
+        cat = "editor",
+        cmd = "g/^\\s*$/d",
+        range = true,
+        eg = { before = "foo\n\nbar\n  \nbaz", after = "foo\nbar\nbaz" },
+    },
+    {
         desc = "Remove trailing whitespace",
         cat = "editor",
         cmd = "%s/\\s\\+$//e",

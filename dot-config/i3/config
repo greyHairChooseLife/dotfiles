@@ -483,7 +483,7 @@ mode "$mode_gaps_outer" {
 
 exec --no-startup-id /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1
 # exec --no-startup-id nitrogen --restore --set-zoom-fill; sleep 1; picom -b
-exec --no-startup-id feh --bg-fill ~/Pictures/bg/wallpaper.jpg; sleep 1; picom -b
+exec --no-startup-id feh --bg-fill "$HOME/Pictures/bg/Claude-Joseph_Vernet_-_A_Shipwreck_in_Stormy_Seas_(Tempête)_-_c_1773_-_National_Gallery_UK.jpg"; sleep 1; picom -b
 exec_always --no-startup-id fix_xcursor
 exec --no-startup-id xbanish
 exec --no-startup-id dunst
