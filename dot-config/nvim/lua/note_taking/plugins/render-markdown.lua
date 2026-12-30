@@ -18,7 +18,7 @@ return {
         max_file_size = 1.5,
         debounce = 30,
         log_level = "error",
-        render_modes = { "n", "v", "V", "c", "i" },
+        render_modes = { "n", "v", "V", "c", "i", "t", "nt", "ntT" },
         nested = false,
         on = {
             -- Called when plugin initially attaches to a buffer.
