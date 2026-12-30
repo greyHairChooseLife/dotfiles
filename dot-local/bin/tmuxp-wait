@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+# tmuxp wrapper that sends each pane command only after the previous
+# command's prompt is back.
+#
+# tmuxp sends a pane's shell_command list back to back. A line that arrives
+# while the previous command is still running lands in cooked mode with tty
+# echo on, so the kernel echoes it bare; when the shell then prompts, ZLE
+# displays the same line again with the prompt. The scrollback ends up with
+# every second-or-later command duplicated, and long lines wrapped two
+# different ways.
+#
+# This wrapper patches libtmux.Pane.send_keys to wait, before each send,
+# until the pane's foreground process is a shell that owns a raw-mode tty
+# (-icanon: ZLE/readline is editing). In that state the kernel does not echo
+# typed-ahead input, so each line is displayed exactly once, at its prompt.
+# The first send to a pane waits longer, which also covers slow shell
+# startup. A send that times out (a long-running first command followed by
+# another command) falls back to tmuxp's old send-anyway behaviour.
+#
+# Usage: tmuxp-wait load [tmuxp load options] <workspace.yaml>
+# ttt() in ~/.config/zsh.sub/tmux.sh calls this instead of `tmuxp load`.
+# All other tmuxp subcommands and options pass through unchanged.
+
+from __future__ import annotations
+
+import subprocess
+import time
+
+from libtmux.pane import Pane
+
+_FIRST_TIMEOUT = 10.0
+_NEXT_TIMEOUT = 5.0
+_POLL_INTERVAL = 0.025
+_SHELLS = {
+    "bash",
+    "csh",
+    "dash",
+    "elvish",
+    "fish",
+    "ksh",
+    "mksh",
+    "nu",
+    "sh",
+    "tcsh",
+    "xonsh",
+    "zsh",
+}
+
+_orig_send_keys = Pane.send_keys
+_sent_panes: set[str] = set()
+
+
+def _tty_is_raw(tty: str) -> bool:
+    try:
+        out = subprocess.run(
+            ["stty", "-a", "-F", tty],
+            capture_output=True,
+            text=True,
+            timeout=2,
+        ).stdout
+    except Exception:
+        return False
+    return "-icanon" in out.split()
+
+
+def _wait_for_prompt(pane: Pane, timeout: float) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            pane.refresh()
+            command = (pane.pane_current_command or "").rsplit("/", 1)[-1]
+            tty = pane.pane_tty
+        except Exception:
+            return False
+        if command in _SHELLS and tty and _tty_is_raw(tty):
+            return True
+        time.sleep(_POLL_INTERVAL)
+    return False
+
+
+def send_keys(self: Pane, cmd=None, *args, **kwargs):
+    if cmd is not None and not kwargs.get("copy_mode_cmd"):
+        timeout = _NEXT_TIMEOUT if self.pane_id in _sent_panes else _FIRST_TIMEOUT
+        _wait_for_prompt(self, timeout)
+    result = _orig_send_keys(self, cmd, *args, **kwargs)
+    if cmd is not None and self.pane_id:
+        _sent_panes.add(self.pane_id)
+    return result
+
+
+Pane.send_keys = send_keys
+
+from tmuxp.cli import cli
+
+if __name__ == "__main__":
+    cli()

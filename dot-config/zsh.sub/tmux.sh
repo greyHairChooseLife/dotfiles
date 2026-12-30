@@ -38,7 +38,7 @@ tt() {
     fi
 }
 
-tp() {
+ttt() {
     local entries=()
     local files
     files=$(fd . "$TMUXP_CONFIGDIR" --max-depth 1 -e yaml -e json | sort -r | sed "s|.*/tmuxp/||")
@@ -86,7 +86,7 @@ tp() {
             [ -z "$sel" ] && return
             local fpath
             [[ $sel == ./tmuxp.yaml ]] && fpath="$PWD/tmuxp.yaml" || fpath="${TMUXP_CONFIGDIR}/$sel"
-            tmuxp load -y "$fpath"
+            tmuxp-wait load -y "$fpath"
             ;;
     esac
 }
